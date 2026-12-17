@@ -121,11 +121,14 @@ Format:
 
 ## Project layout
 
-- `app/src/main/java/dev/aums/blink/MainActivity.kt` — entry point
-- `app/src/main/java/dev/aums/blink/ui/` — Compose theme and app shell
+- `app/src/main/java/dev/aums/blink/MainActivity.kt` — entry point and Compose root
+- `app/src/main/java/dev/aums/blink/BlinkApplication.kt` — owns the app-wide `AuthRepository`
+- `app/src/main/java/dev/aums/blink/ui/` — Compose theme, auth gate, login screen, and app shell
+- `app/src/main/java/dev/aums/blink/data/auth/` — CAS endpoints, login HTML parser, auth client, repository, ViewModel
+- `app/src/main/java/dev/aums/blink/data/secure/` — Android Keystore encryption, saved credentials, encrypted cookie jar
 - `app/src/main/res/` — manifest resources, adaptive icon, theme, backup rules
 - `gradle/libs.versions.toml` — all dependency and plugin versions
-- `data/` (portal API, parsing, Room cache) is added in Phases 2–4
+- Attendance/marks portal API, parsing, and Room cache are added in the later phases
 
 ## Build / Run / Test
 

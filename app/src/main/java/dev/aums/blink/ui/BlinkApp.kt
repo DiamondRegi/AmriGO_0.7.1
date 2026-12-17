@@ -19,7 +19,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -27,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,13 +60,20 @@ enum class BlinkTab(
 }
 
 /**
- * Phase 1 shell: top bar, three-tab bottom bar, and placeholder screens.
+ * Signed-in shell: top bar, three-tab bottom bar, and the destination screens.
+ *
+ * Auth gating lives above this in the root composable; this shell only exists
+ * once the student is signed in, so it receives the real [username] to show in
+ * Settings and the [onLogout] callback wired to the auth layer.
  *
  * Tab state is local and saveable — no navigation library yet, so a rotation
  * or process restore lands the student back on the tab they were on.
  */
 @Composable
-fun BlinkApp() {
+fun BlinkApp(
+    username: String,
+    onLogout: () -> Unit,
+) {
     var selectedTab by rememberSaveable { mutableStateOf(BlinkTab.Attendance) }
 
     Scaffold(
@@ -85,7 +95,10 @@ fun BlinkApp() {
             when (selectedTab) {
                 BlinkTab.Attendance -> AttendanceScreen()
                 BlinkTab.Marks -> MarksScreen()
-                BlinkTab.Settings -> SettingsScreen()
+                BlinkTab.Settings -> SettingsScreen(
+                    username = username,
+                    onLogout = onLogout,
+                )
             }
         }
     }
@@ -124,9 +137,12 @@ private fun BlinkTopBar() {
 /**
  * Quiet disclaimer required by the project rules: this is not an official Amrita app.
  * A single accent dot keeps it legible as a label rather than a button.
+ *
+ * Internal rather than private so the sign-in and session-check screens can show
+ * the same badge without a second copy.
  */
 @Composable
-private fun UnofficialBadge() {
+internal fun UnofficialBadge() {
     Surface(
         shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.tertiaryContainer,
@@ -192,7 +208,8 @@ private fun BlinkBottomBar(
 }
 
 // ---------------------------------------------------------------------------
-// Placeholder screens — Phase 1 shell only. No data, no sample values.
+// Destinations. Attendance and Marks remain Phase 1 placeholders — no data, no
+// sample values. Settings shows the real signed-in account from the auth layer.
 // ---------------------------------------------------------------------------
 
 @Composable
@@ -221,23 +238,140 @@ private fun MarksScreen() {
     )
 }
 
+/**
+ * Settings: the account actually signed in on this device, plus the way out.
+ * Nothing here is placeholder or sample — [username] comes straight from the
+ * auth state, and [onLogout] goes straight back to the repository.
+ */
 @Composable
-private fun SettingsScreen() {
-    PhaseOneScreen(
-        eyebrow = "Settings",
-        title = "Account and app",
-        summary = "Sign-in, the cached session, and how the app looks on your device.",
-        icon = BlinkTab.Settings.icon,
-        statusTitle = "Not configured yet",
-        statusBody = "Credential storage, cache controls, and the theme preference arrive with the auth phase.",
-        sections = listOf("Account", "Cache", "Appearance", "About"),
-    )
+private fun SettingsScreen(
+    username: String,
+    onLogout: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(28.dp))
+        Text(
+            text = "Settings".uppercase(),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.tertiary,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "Account and app",
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "The account signed in on this device, and the session the app keeps for it.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(24.dp))
+        AccountCard(
+            username = username,
+            onLogout = onLogout,
+        )
+        Spacer(Modifier.height(28.dp))
+    }
 }
 
 /**
- * Shared layout for the three placeholder destinations: an eyebrow, a title,
- * one line of explanation, and a bordered status card. Deliberately flat —
- * hairline border, no elevation.
+ * One bordered surface for identity and the sign-out action, separated by a
+ * hairline rather than a second card. The log-out button uses the error tone
+ * so it reads as the one irreversible action on the screen, and the note above
+ * says plainly what it removes.
+ */
+@Composable
+private fun AccountCard(
+    username: String,
+    onLogout: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(12.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Person,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Signed in as",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = username,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Logging out clears the saved credentials and session on this device. You'll need to sign in again.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(14.dp))
+            OutlinedButton(
+                onClick = onLogout,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(46.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.error.copy(alpha = 0.55f),
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+            ) {
+                Text(
+                    text = "Log out",
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Shared layout for the placeholder destinations still waiting on data
+ * (Attendance, Marks): an eyebrow, a title, one line of explanation, and a
+ * bordered status card. Deliberately flat — hairline border, no elevation.
  */
 @Composable
 private fun PhaseOneScreen(
