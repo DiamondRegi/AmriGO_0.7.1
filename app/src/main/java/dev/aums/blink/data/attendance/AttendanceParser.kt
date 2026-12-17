@@ -29,8 +29,7 @@ object AttendanceParser {
         val options = select.select("option").mapNotNull { option ->
             val id = option.attr("value").trim()
             if (id.isEmpty() || id == "0") return@mapNotNull null
-            val label = normalize(option.text()).ifEmpty { "Semester $id" }
-            AttendanceSemesterOption(id = id, label = label)
+            AttendanceSemesterOption(id = id, label = semesterLabel(option.text(), id))
         }
 
         val selected = select.selectFirst("option[selected]")?.attr("value")?.trim()
@@ -54,8 +53,13 @@ object AttendanceParser {
         val document = Jsoup.parse(html)
         val allRows = document.select("tr")
 
+        // Layout tables wrap the real summary table inside a single cell of an
+        // outer row. Jsoup's text extraction on that cell concatenates every
+        // header label, which used to look like a header row with one cell and
+        // hide every course row. Only leaf rows (no nested table) with distinct
+        // column cells can be the summary header or a course row.
         val headerRow = allRows.firstOrNull { row ->
-            columnsFor(cellsOf(row)) != null
+            row.selectFirst("table") == null && columnsFor(cellsOf(row)) != null
         } ?: return null
 
         val columns = columnsFor(cellsOf(headerRow)) ?: return null
@@ -65,6 +69,7 @@ object AttendanceParser {
 
         val courses = mutableListOf<AttendanceCourse>()
         for (row in tableRows.drop(headerIndex + 1)) {
+            if (row.selectFirst("table") != null) continue
             val cells = cellsOf(row)
             if (cells.isEmpty() || columnsFor(cells) != null) continue
             if (isTotalRow(cells)) continue
@@ -117,23 +122,38 @@ object AttendanceParser {
     )
 
     private fun columnsFor(cells: List<String>): Columns? {
-        if (cells.isEmpty()) return null
+        if (cells.size < 4) return null
         val lower = cells.map { it.lowercase() }
 
-        fun find(vararg terms: String): Int? =
-            lower.indexOfFirst { cell -> terms.any { term -> cell.contains(term) } }
-                .takeIf { it >= 0 }
+        fun find(vararg terms: String): Int? {
+            val exact = lower.indexOfFirst { cell -> terms.any { term -> cell == term } }
+            if (exact >= 0) return exact
+            return lower.indexOfFirst { cell ->
+                // Guard against a layout cell whose concatenated text happens
+                // to contain several column labels.
+                cell.length <= 30 && terms.any { term -> cell.contains(term) }
+            }.takeIf { it >= 0 }
+        }
 
-        val code = find("course code") ?: find("course  code") ?: find("code")
-        val name = find("course name") ?: find("course")
-        val held = find("no of classes", "no. of classes", "classes held", "total classes", "hours")
+        val code = find("course code", "course  code", "code")
+        val name = find("course name", "course")
+        val held = find(
+            "no of classes",
+            "no. of classes",
+            "no. of class",
+            "classes held",
+            "total classes",
+            "hours",
+        )
         val attended = find("class attended", "classes attended", "attended")
         if (code == null || name == null || held == null || attended == null) return null
+        if (setOf(code, name, held, attended).size != 4) return null
 
         val percentage = find("percentage", "%")
         val examType = find("exam type")
         val type = lower.indexOfFirst { cell ->
-            cell == "type" || (cell.contains("type") && !cell.contains("exam"))
+            cell == "type" ||
+                (cell.length <= 30 && cell.contains("type") && !cell.contains("exam"))
         }.takeIf { it >= 0 }
         val period = find("academic period", "period")
 
@@ -171,4 +191,13 @@ object AttendanceParser {
         raw.replace('\u00A0', ' ')
             .replace(whitespace, " ")
             .trim()
+
+    private fun semesterLabel(raw: String, id: String): String {
+        val label = normalize(raw)
+        return when {
+            label.isEmpty() -> "Semester $id"
+            label.all(Char::isDigit) -> "Semester $label"
+            else -> label
+        }
+    }
 }

@@ -134,6 +134,125 @@ class AttendanceParserTest {
         )
     }
 
+    private val portalNestedSummaryHtml = """
+        <html><body>
+        <table>
+          <tr><td>Comprehensive Attendance Report</td></tr>
+          <tr><td colspan="2">
+            <table>
+              <tr>
+                <td>Semester:
+                  <select name="htmlPageTopContainer_selectSem">
+                    <option value="0">Select</option>
+                    <option value="590" selected>1</option>
+                  </select>
+                  Course:
+                  <select name="htmlPageTopContainer_selectCourse">
+                    <option value="73555">22ADM101:Foundations of Indian Heritage</option>
+                  </select>
+                </td>
+              </tr>
+              <tr><td colspan="8">
+                <div>
+                  <table border="1">
+                    <tr>
+                      <td><span><b>Course Code</b></span></td>
+                      <td><span><b>Course Name</b></span></td>
+                      <td><span><b>Type</b></span></td>
+                      <td><span><b>Academic Period</b></span></td>
+                      <td><span><b>Exam Type</b></span></td>
+                      <td><span><b>No of Classes</b></span></td>
+                      <td><span><b>Class Attended</b></span></td>
+                      <td><span><b>%</b></span></td>
+                    </tr>
+                    <tr>
+                      <td><span>22ADM101</span></td>
+                      <td><span>Foundations of Indian Heritage</span></td>
+                      <td><span>Theory</span></td>
+                      <td><span>2026-2027</span></td>
+                      <td><span>Regular</span></td>
+                      <td><span>15</span></td>
+                      <td><span>15.0</span></td>
+                      <td><span>100.0</span></td>
+                    </tr>
+                    <tr>
+                      <td><span>&nbsp;</span></td>
+                      <td><span>&nbsp;</span></td>
+                      <td><span>Total</span></td>
+                      <td><span>&nbsp;</span></td>
+                      <td><span>&nbsp;</span></td>
+                      <td></td>
+                      <td></td>
+                      <td><span>100.0</span></td>
+                    </tr>
+                    <tr>
+                      <td><span>22AVP103</span></td>
+                      <td><span>Mastery Over Mind</span></td>
+                      <td><span>Practical/Clinical</span></td>
+                      <td><span>2026-2027</span></td>
+                      <td><span>Regular</span></td>
+                      <td><span>7</span></td>
+                      <td><span>6.0</span></td>
+                      <td><span>85.71</span></td>
+                    </tr>
+                    <tr>
+                      <td><span>&nbsp;</span></td>
+                      <td><span>&nbsp;</span></td>
+                      <td><span>Total</span></td>
+                      <td><span>&nbsp;</span></td>
+                      <td><span>&nbsp;</span></td>
+                      <td></td>
+                      <td></td>
+                      <td><span>85.71</span></td>
+                    </tr>
+                  </table>
+                </div>
+              </td></tr>
+            </table>
+          </td></tr>
+        </table>
+        </body></html>
+    """.trimIndent()
+
+    @Test
+    fun parseSemesters_normalizesNumericPortalLabels() {
+        val html = """
+            <html><body>
+            <select name="htmlPageTopContainer_selectSem" id="htmlPageTopContainer_selectSem">
+              <option value="0">Select</option>
+              <option value="590" selected>1</option>
+              <option value="857">9</option>
+            </select>
+            </body></html>
+        """.trimIndent()
+
+        val page = AttendanceParser.parseSemesters(html)
+        assertNotNull(page)
+        assertEquals(listOf("Semester 1", "Semester 9"), page!!.options.map { it.label })
+        assertEquals("590", page.selectedId)
+    }
+
+    @Test
+    fun parseReport_handlesPortalLayoutTablesWrappingTheSummaryTable() {
+        val report = AttendanceParser.parseReport(
+            html = portalNestedSummaryHtml,
+            semesterId = "590",
+            semesterLabel = "Semester 1",
+            fetchedAt = 42L,
+        )
+        assertNotNull(report)
+        assertEquals(2, report!!.courses.size)
+        assertEquals("22ADM101", report.courses[0].code)
+        assertEquals("Foundations of Indian Heritage", report.courses[0].name)
+        assertEquals(15.0, report.courses[0].classesHeld!!, 0.001)
+        assertEquals(15.0, report.courses[0].classesAttended!!, 0.001)
+        assertEquals("Practical/Clinical", report.courses[1].type)
+        assertEquals(7.0, report.courses[1].classesHeld!!, 0.001)
+        assertEquals(6.0, report.courses[1].classesAttended!!, 0.001)
+        // 21 attended / 22 held = 95.4545...%
+        assertEquals(95.454545, report.overallPercentage!!, 0.001)
+    }
+
     @Test
     fun parseReport_extractsCoursesSkipsTotalsAndComputesWeightedOverall() {
         val report = AttendanceParser.parseReport(
