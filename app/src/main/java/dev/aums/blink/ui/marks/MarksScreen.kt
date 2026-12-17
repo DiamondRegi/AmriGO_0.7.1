@@ -1,14 +1,17 @@
 package dev.aums.blink.ui.marks
 
 import android.text.format.DateFormat
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,16 +23,23 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -38,6 +48,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -46,19 +57,25 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.aums.blink.data.marks.MarkCell
 import dev.aums.blink.data.marks.MarkCellStatus
 import dev.aums.blink.data.marks.MarksComponent
@@ -73,27 +90,27 @@ import java.util.Date
 import java.util.Locale
 
 /*
- * Marks: the semester picker, the counts, and the exam-by-course matrix.
+ * Marks: one report, three views.
  *
- * Same visual language as the rest of Blink — ink on paper, one vermilion spark,
- * flat hairline surfaces, no elevation. The matrix is treated like a printed
- * exam sheet rather than a dashboard: exam components are rows, registered
- * course codes are columns, and the portal's exact text is shown verbatim.
+ *  - All courses   a card per course, reported marks as tiles you can tap to
+ *                  compare, and a compact note of what is still missing.
+ *  - Course detail every exam of one course in portal order: reported first,
+ *                  then a separate "waiting for marks" block.
+ *  - Compare       one exam across every course.
  *
- * There are deliberately no averages, totals or percentages. AUMS publishes a
- * matrix, not a score, so inventing a summary number would be dishonest.
+ * AUMS publishes a matrix, not a score. There are no averages, totals or
+ * percentages on this screen, and no invented exam categories (Tests, Lab and
+ * so on are not in the data). Values are the portal's own text, verbatim.
  *
- * The screen is stateless: [MarksUiState] is the single source of truth. Local
- * state is limited to the transient scroll positions of the semester chips and
- * the matrix columns.
+ * [MarksUiState] is the single source of truth. The only local state is which
+ * view is open, which is saveable and scoped to the semester so a restore or a
+ * semester switch can never land on a stale course.
  */
 
-// Frozen exam-name column, then one fixed-width column per course. Eight course
-// columns are wider than a phone, so the course columns scroll sideways while
-// the exam names stay put.
-private val ExamColumnWidth = 116.dp
-private val CourseColumnWidth = 76.dp
-private val PanelShape = RoundedCornerShape(18.dp)
+private val PanelShape = RoundedCornerShape(20.dp)
+private val TileShape = RoundedCornerShape(14.dp)
+private val SegmentShape = RoundedCornerShape(12.dp)
+private val PillShape = RoundedCornerShape(50)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,7 +123,7 @@ fun MarksScreen(
         // The picker stays pinned so switching is always one tap away, including
         // while an uncached semester is loading in the content area below.
         if (state.semesters.isNotEmpty()) {
-            SemesterSelectorBar(
+            SemesterSelector(
                 semesters = state.semesters,
                 selectedSemesterId = state.selectedSemesterId,
                 onSelectSemester = onSelectSemester,
@@ -133,8 +150,102 @@ fun MarksScreen(
 // Semester selector
 // ---------------------------------------------------------------------------
 
+/**
+ * Two semesters get a segmented control (the common case, and the calmest
+ * shape for a binary choice). Anything else — one semester, or a portal that
+ * lists three or more — falls back to the scrolling chip row, so the count is
+ * never assumed.
+ */
 @Composable
-private fun SemesterSelectorBar(
+private fun SemesterSelector(
+    semesters: List<MarksSemesterOption>,
+    selectedSemesterId: String?,
+    onSelectSemester: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp, bottom = 10.dp),
+    ) {
+        Text(
+            text = "SEMESTER",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        if (semesters.size == 2) {
+            SegmentedSemesterControl(
+                semesters = semesters,
+                selectedSemesterId = selectedSemesterId,
+                onSelectSemester = onSelectSemester,
+            )
+        } else {
+            SemesterChipRow(
+                semesters = semesters,
+                selectedSemesterId = selectedSemesterId,
+                onSelectSemester = onSelectSemester,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SegmentedSemesterControl(
+    semesters: List<MarksSemesterOption>,
+    selectedSemesterId: String?,
+    onSelectSemester: (String) -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .selectableGroup(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(modifier = Modifier.padding(4.dp)) {
+            semesters.forEach { option ->
+                val selected = option.id == selectedSemesterId
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(SegmentShape)
+                        .background(
+                            if (selected) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                Color.Transparent
+                            },
+                        )
+                        .selectable(
+                            selected = selected,
+                            role = Role.Tab,
+                            onClick = { onSelectSemester(option.id) },
+                        )
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = option.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SemesterChipRow(
     semesters: List<MarksSemesterOption>,
     selectedSemesterId: String?,
     onSelectSemester: (String) -> Unit,
@@ -154,68 +265,54 @@ private fun SemesterSelectorBar(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 14.dp, bottom = 10.dp),
+    LazyRow(
+        state = listState,
+        contentPadding = PaddingValues(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = "SEMESTER",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
-        Spacer(Modifier.height(8.dp))
-        LazyRow(
-            state = listState,
-            contentPadding = PaddingValues(horizontal = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(items = semesters, key = { option -> option.id }) { option ->
-                val selected = option.id == selectedSemesterId
-                Surface(
-                    selected = selected,
-                    onClick = { onSelectSemester(option.id) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(50),
+        items(items = semesters, key = { option -> option.id }) { option ->
+            val selected = option.id == selectedSemesterId
+            Surface(
+                selected = selected,
+                onClick = { onSelectSemester(option.id) },
+                modifier = Modifier.heightIn(min = 48.dp),
+                shape = PillShape,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                contentColor = if (selected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                border = BorderStroke(
+                    width = 1.dp,
                     color = if (selected) {
-                        MaterialTheme.colorScheme.secondaryContainer
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
+                        MaterialTheme.colorScheme.outlineVariant
                     },
-                    contentColor = if (selected) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        },
-                    ),
+                ),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (selected) {
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .background(MaterialTheme.colorScheme.tertiary, CircleShape),
-                            )
-                            Spacer(Modifier.width(7.dp))
-                        }
-                        Text(
-                            text = option.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    if (selected) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .background(MaterialTheme.colorScheme.tertiary, CircleShape),
                         )
+                        Spacer(Modifier.width(7.dp))
                     }
+                    Text(
+                        text = option.label,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
         }
@@ -236,7 +333,7 @@ private fun MarksContent(
     val error = state.error
 
     when {
-        report != null -> ReportContent(
+        report != null -> ReportScaffold(
             report = report,
             error = error,
             hasSemesterBar = hasSemesterBar,
@@ -311,19 +408,50 @@ private fun ScrollableStateContainer(content: @Composable () -> Unit) {
     }
 }
 
+// ---------------------------------------------------------------------------
+// The report: header, summary, and the three views
+// ---------------------------------------------------------------------------
+
 @Composable
-private fun ReportContent(
+private fun ReportScaffold(
     report: MarksReport,
     error: MarksError?,
     hasSemesterBar: Boolean,
     onRefresh: () -> Unit,
 ) {
+    val courses = report.courses
+    val components = report.components
+    val isEmpty = courses.isEmpty() || components.isEmpty()
+    val updated = formatUpdated(report.fetchedAt)
+
+    // Indices rather than objects, so a restored or re-fetched report can never
+    // resurrect a course that no longer exists. Scoped to the semester: picking
+    // another semester starts on the course list again.
+    var detailIndex by rememberSaveable(report.semesterId) { mutableIntStateOf(-1) }
+    var compareIndex by rememberSaveable(report.semesterId) { mutableIntStateOf(-1) }
+
+    val openCourse = detailIndex.takeIf { index -> index in courses.indices }
+    val openExam = compareIndex.takeIf { index -> index in components.indices }
+
+    // System back leaves a drill-down instead of leaving the app.
+    BackHandler(enabled = openCourse != null || openExam != null) {
+        detailIndex = -1
+        compareIndex = -1
+    }
+
+    val modeKey = when {
+        openCourse != null -> "detail:$openCourse"
+        openExam != null -> "compare:$openExam"
+        else -> "courses"
+    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(modeKey) { listState.scrollToItem(0) }
+
+    val openCompare: () -> Unit = { compareIndex = defaultCompareIndex(components) }
     val topPadding = if (hasSemesterBar) 12.dp else 28.dp
-    // A report with no columns or no rows cannot render as a matrix, so it reads
-    // as "nothing published yet" rather than as an empty table.
-    val isEmpty = report.courses.isEmpty() || report.components.isEmpty()
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             start = 20.dp,
@@ -333,131 +461,385 @@ private fun ReportContent(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            MarksHeader(semesterLabel = report.semesterLabel)
+        item(key = "header") {
+            when {
+                openCourse != null -> DetailHeader(
+                    courseCode = courseCode(courses[openCourse], openCourse),
+                    onBack = { detailIndex = -1 },
+                )
+
+                openExam != null -> ViewHeader(
+                    eyebrow = "EXAM RESULTS",
+                    title = "Compare",
+                    actionLabel = "All courses",
+                    actionIcon = Icons.AutoMirrored.Filled.ArrowBack,
+                    onAction = { compareIndex = -1 },
+                )
+
+                else -> ViewHeader(
+                    eyebrow = "EXAM RESULTS",
+                    title = report.semesterLabel.ifBlank { "Marks" },
+                    actionLabel = if (isEmpty) null else "Compare",
+                    actionIcon = Icons.AutoMirrored.Filled.List,
+                    onAction = if (isEmpty) null else openCompare,
+                )
+            }
         }
 
         if (error != null) {
-            item {
+            item(key = "saved") {
                 SavedDataBanner(error = error, onRefresh = onRefresh)
             }
         }
 
+        if (!isEmpty) {
+            item(key = "summary") {
+                val primary = if (openCourse != null) {
+                    val entries = entriesFor(components, openCourse)
+                    detailCountsLine(
+                        reported = entries.count { entry -> entry.isReported },
+                        waiting = entries.count { entry -> !entry.isReported },
+                    )
+                } else {
+                    countsLine(courses.size, components.size)
+                }
+                SummaryStrip(
+                    primary = primary,
+                    secondary = updated,
+                    onRefresh = onRefresh,
+                )
+            }
+        }
+
         if (isEmpty) {
-            item {
+            item(key = "empty") {
                 EmptyReportMessage(
                     fetchedAt = report.fetchedAt,
                     onRefresh = onRefresh,
-                    modifier = Modifier.padding(top = 16.dp),
+                    modifier = Modifier.padding(top = 8.dp),
                 )
+            }
+        } else if (openCourse != null) {
+            val code = courseCode(courses[openCourse], openCourse)
+            val entries = entriesFor(components, openCourse)
+            val reported = entries.filter { entry -> entry.isReported }
+            val waiting = entries.filter { entry -> !entry.isReported }
+
+            if (reported.isNotEmpty()) {
+                item(key = "reported-label") {
+                    GroupLabel(
+                        title = "REPORTED MARKS",
+                        trailing = "${reported.size} of ${entries.size}",
+                    )
+                }
+                item(key = "reported-panel") {
+                    ExamPanel(entries = reported, courseCode = code)
+                }
+            }
+
+            if (waiting.isNotEmpty()) {
+                item(key = "waiting-label") {
+                    GroupLabel(
+                        title = "WAITING FOR MARKS",
+                        trailing = "${waiting.size} of ${entries.size}",
+                    )
+                }
+                item(key = "waiting-panel") {
+                    ExamPanel(entries = waiting, courseCode = code)
+                }
+            }
+
+            if (entries.isEmpty()) {
+                item(key = "detail-none") {
+                    NotePanel(text = "No marks yet")
+                }
+            }
+        } else if (openExam != null) {
+            val component = components[openExam]
+            item(key = "compare-label") {
+                SectionLabel(title = "Choose an exam", hint = null)
+            }
+            item(key = "compare-chips") {
+                ExamChipFlow(
+                    components = components,
+                    selectedIndex = openExam,
+                    onSelect = { index -> compareIndex = index },
+                )
+            }
+            item(key = "compare-exam") {
+                Column(modifier = Modifier.padding(top = 4.dp)) {
+                    Text(
+                        text = component.examName.ifBlank { "Exam ${openExam + 1}" },
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                    val meta = componentMeta(component)
+                    if (meta.isNotEmpty()) {
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = meta,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+            item(key = "compare-panel") {
+                ComparePanel(component = component, courses = courses)
             }
         } else {
-            item {
-                MarksSummary(
-                    courseCount = report.courses.size,
-                    componentCount = report.components.size,
-                    fetchedAt = report.fetchedAt,
+            item(key = "courses-label") {
+                SectionLabel(
+                    title = "All courses",
+                    hint = "Tap a score to compare",
                 )
             }
-            item {
-                MatrixSectionHeader(
-                    modifier = Modifier.padding(top = 4.dp),
+            itemsIndexed(
+                items = courses,
+                key = { index, course -> "course:$index:${course.code}" },
+            ) { index, course ->
+                CourseCard(
+                    course = course,
+                    courseIndex = index,
+                    components = components,
+                    onOpen = {
+                        compareIndex = -1
+                        detailIndex = index
+                    },
+                    onCompare = { componentIndex ->
+                        detailIndex = -1
+                        compareIndex = componentIndex
+                    },
                 )
-            }
-            item {
-                MarksMatrix(report = report)
             }
         }
     }
 }
 
+// ---------------------------------------------------------------------------
+// Headers and summary
+// ---------------------------------------------------------------------------
+
 @Composable
-private fun MarksHeader(semesterLabel: String) {
+private fun ViewHeader(
+    eyebrow: String,
+    title: String,
+    actionLabel: String?,
+    actionIcon: ImageVector,
+    onAction: (() -> Unit)?,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = eyebrow,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
+            )
+        }
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.width(12.dp))
+            HeaderAction(
+                label = actionLabel,
+                icon = actionIcon,
+                onClick = onAction,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DetailHeader(
+    courseCode: String,
+    onBack: () -> Unit,
+) {
     Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = "Back to all courses",
+                    onClick = onBack,
+                )
+                .heightIn(min = 48.dp)
+                .padding(horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = "All courses",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.tertiary,
+            )
+        }
+        Spacer(Modifier.height(2.dp))
         Text(
-            text = "MARKS",
+            text = "EXAM DETAILS",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.tertiary,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
-            text = semesterLabel,
+            text = courseCode,
             style = MaterialTheme.typography.headlineMedium,
             color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.semantics { heading() },
         )
     }
 }
 
-// ---------------------------------------------------------------------------
-// Summary
-// ---------------------------------------------------------------------------
-
 @Composable
-private fun MarksSummary(
-    courseCount: Int,
-    componentCount: Int,
-    fetchedAt: Long,
+private fun HeaderAction(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clip(PillShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        shape = PillShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.tertiary,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxHeight()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+}
+
+/**
+ * The record's metadata: what the numbers below cover, when they were fetched,
+ * and the refresh action. Shared by all three views so the refresh control is
+ * never more than one tap away.
+ */
+@Composable
+private fun SummaryStrip(
+    primary: String,
+    secondary: String?,
+    onRefresh: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            CountStat(
-                value = courseCount,
-                label = if (courseCount == 1) "COURSE" else "COURSES",
-            )
-            Box(
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
                 modifier = Modifier
-                    .padding(horizontal = 18.dp)
-                    .width(1.dp)
-                    .height(30.dp)
-                    .background(MaterialTheme.colorScheme.outlineVariant),
-            )
-            CountStat(
-                value = componentCount,
-                label = if (componentCount == 1) "EXAM" else "EXAMS",
-            )
+                    .weight(1f)
+                    .padding(vertical = 6.dp),
+            ) {
+                Text(
+                    text = primary,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (secondary != null) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = secondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            IconButton(onClick = onRefresh) {
+                Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = "Refresh marks",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
-        val updated = formatUpdated(fetchedAt)
-        if (updated != null) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = updated,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        HorizontalDivider(
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
     }
 }
 
 @Composable
-private fun CountStat(
-    value: Int,
-    label: String,
+private fun SectionLabel(
+    title: String,
+    hint: String?,
+    modifier: Modifier = Modifier,
 ) {
-    Column(modifier = Modifier.semantics(mergeDescendants = true) {}) {
-        Text(
-            text = value.toString(),
-            style = MaterialTheme.typography.headlineSmall.copy(
-                fontFeatureSettings = "tnum",
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun MatrixSectionHeader(modifier: Modifier = Modifier) {
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "EXAMS × COURSES",
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        if (hint != null) {
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
+            Text(
+                text = hint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GroupLabel(
+    title: String,
+    trailing: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = trailing,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -465,94 +847,231 @@ private fun MatrixSectionHeader(modifier: Modifier = Modifier) {
 }
 
 // ---------------------------------------------------------------------------
-// Matrix
+// All courses
 // ---------------------------------------------------------------------------
 
 /**
- * Exam components down, registered courses across.
- *
- * The exam-name column is fixed and each row's course cells live in their own
- * horizontally scrolling strip, all sharing one [ScrollState] so the header and
- * every row stay in step. Rows are self-contained (name + cells in a single
- * [Row]) so heights grow with the text instead of being pinned to a fixed dp
- * height, which keeps large font scales readable and columns aligned.
+ * One course. Reported marks become tiles; anything not yet published or still
+ * blank is summarised in a line or two, because a real semester carries far more
+ * blanks than marks and twelve waiting rows per card would bury the scores.
+ * Details is always present, including for a course with nothing on it yet.
  */
 @Composable
-private fun MarksMatrix(
-    report: MarksReport,
-    modifier: Modifier = Modifier,
+private fun CourseCard(
+    course: MarksCourse,
+    courseIndex: Int,
+    components: List<MarksComponent>,
+    onOpen: () -> Unit,
+    onCompare: (Int) -> Unit,
 ) {
-    val courseScroll = rememberScrollState()
-    val courses = report.courses
-    // Recomposes when the scroll position or content width changes, so the edge
-    // fade appears exactly while there is more matrix off-screen.
-    val moreOffscreen = courseScroll.canScrollForward
+    val code = courseCode(course, courseIndex)
+    val entries = entriesFor(components, courseIndex)
+    val reported = entries.filter { entry -> entry.isReported }
+    val notPublished = entries.filter { entry -> entry.cell.status == MarkCellStatus.NOT_PUBLISHED }
+    val blankCount = entries.count { entry -> entry.cell.status == MarkCellStatus.EMPTY }
 
-    Column(modifier = modifier.fillMaxWidth()) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = PanelShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            Box {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    MatrixHeaderRow(courses = courses, scrollState = courseScroll)
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                    report.components.forEachIndexed { index, component ->
-                        if (index > 0) {
-                            HorizontalDivider(
-                                thickness = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                            )
-                        }
-                        MatrixComponentRow(
-                            component = component,
-                            courses = courses,
-                            scrollState = courseScroll,
-                        )
-                    }
-                }
-                if (moreOffscreen) {
-                    // A soft edge that says "there is more to the right" without
-                    // a scrollbar. Decorative only: the swipe hint below carries
-                    // the same information in words.
-                    Box(
-                        modifier = Modifier.matchParentSize(),
-                        contentAlignment = Alignment.CenterEnd,
-                    ) {
-                        Box(
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = PanelShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = code,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                DetailsAction(courseCode = code, onClick = onOpen)
+            }
+
+            if (reported.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                ScoreTiles(
+                    entries = reported,
+                    courseCode = code,
+                    onCompare = onCompare,
+                )
+            }
+
+            CourseNotes(
+                reportedCount = reported.size,
+                notPublished = notPublished,
+                blankCount = blankCount,
+            )
+        }
+    }
+}
+
+/**
+ * Reported marks as tiles. Two columns on a phone, three when there is room;
+ * a lone tile stretches and lays itself out horizontally so it never looks like
+ * a half-empty grid.
+ */
+@Composable
+private fun ScoreTiles(
+    entries: List<CourseEntry>,
+    courseCode: String,
+    onCompare: (Int) -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth >= 420.dp) 3 else 2
+        val rows = entries.chunked(columns)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            rows.forEach { row ->
+                val wide = row.size == 1
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    row.forEach { entry ->
+                        ScoreTile(
+                            entry = entry,
+                            courseCode = courseCode,
+                            wide = wide,
+                            onCompare = onCompare,
                             modifier = Modifier
-                                .width(20.dp)
-                                .fillMaxHeight()
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            MaterialTheme.colorScheme.surfaceContainerLow,
-                                        ),
-                                    ),
-                                ),
+                                .weight(1f)
+                                .fillMaxHeight(),
                         )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ScoreTile(
+    entry: CourseEntry,
+    courseCode: String,
+    wide: Boolean,
+    onCompare: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val examName = entry.examName()
+    val description = scoreDescription(
+        cell = entry.cell,
+        examName = examName,
+        courseCode = courseCode,
+    )
+
+    Surface(
+        modifier = modifier
+            .heightIn(min = 60.dp)
+            .clip(TileShape)
+            .clickable(
+                role = Role.Button,
+                onClickLabel = "Compare across courses",
+                onClick = { onCompare(entry.componentIndex) },
+            )
+            .semantics { contentDescription = description },
+        shape = TileShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        if (wide) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .clearAndSetSemantics {},
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = examName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = entry.cell.display,
+                    style = scoreStyle(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.width(8.dp))
+                CompareGlyph()
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .clearAndSetSemantics {},
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = examName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = entry.cell.display,
+                        style = scoreStyle(),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    CompareGlyph()
+                }
+            }
+        }
+    }
+}
+
+/**
+ * What is not a score yet, kept to at most two short lines: "not published"
+ * stays visible in words, and the blank count is summarised instead of listed.
+ */
+@Composable
+private fun CourseNotes(
+    reportedCount: Int,
+    notPublished: List<CourseEntry>,
+    blankCount: Int,
+) {
+    if (reportedCount == 0 && notPublished.isEmpty()) {
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "No marks yet",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+
+    if (notPublished.isNotEmpty()) {
         Spacer(Modifier.height(10.dp))
-        if (moreOffscreen) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NotPublishedBadge()
+            Spacer(Modifier.width(8.dp))
             Text(
-                text = "Swipe sideways for all ${courses.size} courses.",
+                text = if (notPublished.size == 1) {
+                    notPublished.first().examName()
+                } else {
+                    "${notPublished.size} exams"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(3.dp))
         }
+    }
+
+    if (blankCount > 0) {
+        Spacer(Modifier.height(if (notPublished.isEmpty()) 10.dp else 6.dp))
         Text(
-            text = "NP = not published   ·   — = no mark",
+            text = if (blankCount == 1) {
+                "1 exam waiting for marks"
+            } else {
+                "$blankCount exams waiting for marks"
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -560,176 +1079,331 @@ private fun MarksMatrix(
 }
 
 @Composable
-private fun MatrixHeaderRow(
-    courses: List<MarksCourse>,
-    scrollState: ScrollState,
+private fun DetailsAction(
+    courseCode: String,
+    onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 14.dp),
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(
+                role = Role.Button,
+                onClickLabel = "Show every exam for $courseCode",
+                onClick = onClick,
+            )
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "EXAM",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            modifier = Modifier
-                .width(ExamColumnWidth)
-                .padding(end = 10.dp, top = 12.dp, bottom = 12.dp),
+            text = "Details",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.tertiary,
         )
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(scrollState),
-        ) {
-            courses.forEachIndexed { index, course ->
-                Text(
-                    text = course.code.ifBlank { "Course ${index + 1}" },
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .width(CourseColumnWidth)
-                        .padding(vertical = 12.dp),
-                )
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.tertiary,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Course detail
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun ExamPanel(
+    entries: List<CourseEntry>,
+    courseCode: String,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = PanelShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+            entries.forEachIndexed { index, entry ->
+                if (index > 0) {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                }
+                ExamRow(entry = entry, courseCode = courseCode)
             }
         }
     }
 }
 
 @Composable
-private fun MatrixComponentRow(
-    component: MarksComponent,
-    courses: List<MarksCourse>,
-    scrollState: ScrollState,
+private fun ExamRow(
+    entry: CourseEntry,
+    courseCode: String,
 ) {
-    val examName = component.examName.ifBlank { "Exam" }
+    val examName = entry.examName()
+    val description = markDescription(
+        cell = entry.cell,
+        examName = examName,
+        courseCode = courseCode,
+    )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .heightIn(min = 56.dp)
+            .padding(vertical = 10.dp)
+            .clearAndSetSemantics { contentDescription = description },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
-            modifier = Modifier
-                .width(ExamColumnWidth)
-                .padding(end = 10.dp),
-        ) {
-            Text(
-                text = examName,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+        Text(
+            text = examName,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(12.dp))
+        MarkValue(cell = entry.cell)
+    }
+}
+
+@Composable
+private fun NotePanel(text: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = PanelShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Compare
+// ---------------------------------------------------------------------------
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExamChipFlow(
+    components: List<MarksComponent>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        components.forEachIndexed { index, component ->
+            ExamChip(
+                label = component.examName.ifBlank { "Exam ${index + 1}" },
+                selected = index == selectedIndex,
+                onClick = { onSelect(index) },
             )
-            val meta = componentMeta(component)
-            if (meta.isNotEmpty()) {
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
+    }
+}
+
+@Composable
+private fun ExamChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        selected = selected,
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 48.dp),
+        shape = SegmentShape,
+        color = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        contentColor = if (selected) {
+            MaterialTheme.colorScheme.onSecondaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) {
+                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+            } else {
+                Color.Transparent
+            },
+        ),
+    ) {
         Row(
             modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(scrollState),
+                .fillMaxHeight()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .size(5.dp)
+                        .background(MaterialTheme.colorScheme.tertiary, CircleShape),
+                )
+                Spacer(Modifier.width(7.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ComparePanel(
+    component: MarksComponent,
+    courses: List<MarksCourse>,
+) {
+    val examName = component.examName.ifBlank { "Exam" }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = PanelShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp)) {
             courses.forEachIndexed { index, course ->
-                val courseCode = course.code.ifBlank { "Course ${index + 1}" }
+                if (index > 0) {
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    )
+                }
                 val cell = component.cells.getOrNull(index)
                     ?: MarkCell(display = "", value = null, status = MarkCellStatus.EMPTY)
-                MarkCellView(
+                CompareRow(
+                    courseCode = courseCode(course, index),
                     cell = cell,
                     examName = examName,
-                    courseCode = courseCode,
-                    modifier = Modifier.width(CourseColumnWidth),
                 )
             }
         }
     }
 }
 
-/**
- * One value in the matrix. The cell announces the course, the exam and the value
- * as a single phrase, so a screen reader never reads a bare "NP" or "—" without
- * its context.
- */
 @Composable
-private fun MarkCellView(
+private fun CompareRow(
+    courseCode: String,
     cell: MarkCell,
     examName: String,
-    courseCode: String,
+) {
+    val description = markDescription(
+        cell = cell,
+        examName = examName,
+        courseCode = courseCode,
+    )
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(vertical = 10.dp)
+            .clearAndSetSemantics { contentDescription = description },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = courseCode,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(12.dp))
+        MarkValue(cell = cell)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shared value pieces
+// ---------------------------------------------------------------------------
+
+/**
+ * One mark, right aligned. A score is the only thing that gets display weight;
+ * "not published" is a word, never a colour or a bare "NP".
+ */
+@Composable
+private fun MarkValue(
+    cell: MarkCell,
     modifier: Modifier = Modifier,
 ) {
-    val description = cellDescription(cell = cell, examName = examName, courseCode = courseCode)
-
     Box(
-        modifier = modifier
-            .heightIn(min = 24.dp)
-            .padding(horizontal = 2.dp)
-            .clearAndSetSemantics { contentDescription = description },
-        contentAlignment = Alignment.Center,
+        modifier = modifier.widthIn(min = 72.dp),
+        contentAlignment = Alignment.CenterEnd,
     ) {
         when (cell.status) {
             MarkCellStatus.SCORE -> Text(
                 text = cell.display,
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontFeatureSettings = "tnum",
-                ),
+                style = scoreStyle(),
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+                textAlign = TextAlign.End,
+            )
+
+            MarkCellStatus.OTHER -> Text(
+                text = cell.display.ifBlank { "No mark" },
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.End,
             )
 
             MarkCellStatus.NOT_PUBLISHED -> NotPublishedBadge()
 
             MarkCellStatus.EMPTY -> Text(
-                text = "—",
+                text = "No mark",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-
-            MarkCellStatus.OTHER -> Text(
-                text = cell.display.ifBlank { "—" },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
+                textAlign = TextAlign.End,
             )
         }
     }
 }
 
-/** Two letters rather than a coloured dot, so "not published" never depends on hue. */
 @Composable
 private fun NotPublishedBadge() {
-    Surface(
-        shape = RoundedCornerShape(5.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
     ) {
         Text(
-            text = "NP",
-            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
-            maxLines = 1,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            text = "Not published",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
+
+/** Marks a tile as a doorway into the comparison; shape, not colour alone. */
+@Composable
+private fun CompareGlyph() {
+    Icon(
+        imageVector = Icons.AutoMirrored.Filled.List,
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.tertiary,
+        modifier = Modifier.size(16.dp),
+    )
+}
+
+@Composable
+private fun scoreStyle(): TextStyle =
+    MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum")
 
 // ---------------------------------------------------------------------------
 // Errors and empty states
@@ -836,7 +1510,7 @@ private fun FullErrorState(
         Spacer(Modifier.height(20.dp))
         Button(
             onClick = onRefresh,
-            modifier = Modifier.height(46.dp),
+            modifier = Modifier.height(48.dp),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -854,7 +1528,9 @@ private fun FullErrorState(
 @Composable
 private fun NoSemestersState(onRefresh: () -> Unit) {
     Column(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -890,7 +1566,7 @@ private fun NoSemestersState(onRefresh: () -> Unit) {
         Spacer(Modifier.height(20.dp))
         Button(
             onClick = onRefresh,
-            modifier = Modifier.height(46.dp),
+            modifier = Modifier.height(48.dp),
             shape = RoundedCornerShape(12.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
@@ -912,7 +1588,9 @@ private fun EmptyReportMessage(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -958,7 +1636,7 @@ private fun EmptyReportMessage(
         Spacer(Modifier.height(20.dp))
         OutlinedButton(
             onClick = onRefresh,
-            modifier = Modifier.height(46.dp),
+            modifier = Modifier.height(48.dp),
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             colors = ButtonDefaults.outlinedButtonColors(
@@ -980,8 +1658,91 @@ private fun EmptyReportMessage(
 }
 
 // ---------------------------------------------------------------------------
-// Formatting and copy
+// Data helpers
 // ---------------------------------------------------------------------------
+
+/** One component's value for one course, keeping the component's portal index. */
+private data class CourseEntry(
+    val componentIndex: Int,
+    val component: MarksComponent,
+    val cell: MarkCell,
+)
+
+/**
+ * A course's entries in portal component order. Components whose row is short
+ * of this course's column are skipped rather than invented as blank marks.
+ */
+private fun entriesFor(
+    components: List<MarksComponent>,
+    courseIndex: Int,
+): List<CourseEntry> = components.mapIndexedNotNull { index, component ->
+    val cell = component.cells.getOrNull(courseIndex) ?: return@mapIndexedNotNull null
+    CourseEntry(componentIndex = index, component = component, cell = cell)
+}
+
+/** A score or a reported non-numeric mark (for example "AB") is a real result. */
+private val CourseEntry.isReported: Boolean
+    get() = cell.status == MarkCellStatus.SCORE || cell.status == MarkCellStatus.OTHER
+
+private fun CourseEntry.examName(): String =
+    component.examName.ifBlank { "Exam ${componentIndex + 1}" }
+
+private fun courseCode(course: MarksCourse, index: Int): String =
+    course.code.ifBlank { "Course ${index + 1}" }
+
+/**
+ * Where Compare lands when opened from the header: the first exam that has at
+ * least one score somewhere, so the comparison opens on something real.
+ */
+private fun defaultCompareIndex(components: List<MarksComponent>): Int {
+    val withScore = components.indexOfFirst { component ->
+        component.cells.any { cell -> cell.status == MarkCellStatus.SCORE }
+    }
+    return if (withScore >= 0) withScore else 0
+}
+
+// ---------------------------------------------------------------------------
+// Copy and formatting
+// ---------------------------------------------------------------------------
+
+private fun countsLine(courseCount: Int, examCount: Int): String {
+    val courses = if (courseCount == 1) "1 course" else "$courseCount courses"
+    val exams = if (examCount == 1) "1 exam" else "$examCount exams"
+    return "$courses · $exams"
+}
+
+private fun detailCountsLine(reported: Int, waiting: Int): String = when {
+    reported == 0 && waiting == 0 -> "No marks yet"
+    waiting == 0 -> "$reported reported"
+    reported == 0 -> "$waiting waiting for marks"
+    else -> "$reported reported · $waiting waiting"
+}
+
+private fun componentMeta(component: MarksComponent): String =
+    listOf(component.academicPeriod, component.examType)
+        .map { value -> value.trim() }
+        .filter { value -> value.isNotEmpty() }
+        .joinToString(" · ")
+
+/** Spoken value of a mark, so no cell is ever read as a bare "NP" or dash. */
+private fun spokenValue(cell: MarkCell): String = when (cell.status) {
+    MarkCellStatus.SCORE -> cell.display.ifBlank { "no mark" }
+    MarkCellStatus.OTHER -> cell.display.ifBlank { "no mark" }
+    MarkCellStatus.NOT_PUBLISHED -> "not published"
+    MarkCellStatus.EMPTY -> "no mark"
+}
+
+private fun markDescription(
+    cell: MarkCell,
+    examName: String,
+    courseCode: String,
+): String = "$examName, $courseCode: ${spokenValue(cell)}"
+
+private fun scoreDescription(
+    cell: MarkCell,
+    examName: String,
+    courseCode: String,
+): String = "$examName, $courseCode: ${spokenValue(cell)}. Compare across courses"
 
 private fun MarksError.message(): String = when (this) {
     MarksError.NETWORK ->
@@ -998,27 +1759,6 @@ private fun MarksError.message(): String = when (this) {
 
     MarksError.UNKNOWN ->
         "Something went wrong while loading marks. Please try again."
-}
-
-private fun componentMeta(component: MarksComponent): String =
-    listOf(component.academicPeriod, component.examType)
-        .map { value -> value.trim() }
-        .filter { value -> value.isNotEmpty() }
-        .joinToString(" · ")
-
-/** Spoken form of a cell: course, exam, then the value in words. */
-private fun cellDescription(
-    cell: MarkCell,
-    examName: String,
-    courseCode: String,
-): String {
-    val value = when (cell.status) {
-        MarkCellStatus.SCORE -> cell.display.ifBlank { "no mark" }
-        MarkCellStatus.NOT_PUBLISHED -> "not published"
-        MarkCellStatus.EMPTY -> "no mark"
-        MarkCellStatus.OTHER -> cell.display.ifBlank { "no mark" }
-    }
-    return "$courseCode, $examName: $value"
 }
 
 private fun formatUpdated(fetchedAt: Long): String? {
