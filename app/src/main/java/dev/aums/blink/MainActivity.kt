@@ -8,8 +8,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dev.aums.blink.data.attendance.AttendanceViewModel
 import dev.aums.blink.data.auth.AuthViewModel
 import dev.aums.blink.ui.BlinkRoot
+import dev.aums.blink.ui.attendance.AttendanceScreen
 import dev.aums.blink.ui.theme.BlinkTheme
 
 /**
@@ -23,7 +25,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        val repository = (application as BlinkApplication).authRepository
+        val app = application as BlinkApplication
+        val repository = app.authRepository
 
         setContent {
             BlinkTheme {
@@ -35,6 +38,22 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     onLogin = authViewModel::login,
                     onLogout = authViewModel::logout,
+                    attendanceScreen = { username ->
+                        val attendanceFactory = remember(username) {
+                            AttendanceViewModel.Factory(app.attendanceRepository(username))
+                        }
+                        val attendanceViewModel: AttendanceViewModel = viewModel(
+                            key = "attendance:$username",
+                            factory = attendanceFactory,
+                        )
+                        val attendanceState by attendanceViewModel.state.collectAsStateWithLifecycle()
+
+                        AttendanceScreen(
+                            state = attendanceState,
+                            onSelectSemester = attendanceViewModel::selectSemester,
+                            onRefresh = attendanceViewModel::refresh,
+                        )
+                    },
                 )
             }
         }

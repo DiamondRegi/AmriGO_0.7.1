@@ -1,0 +1,174 @@
+package dev.aums.blink.data.attendance
+
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+
+/**
+ * HTML parsing for the legacy AUMS attendance page.
+ *
+ * The portal is undocumented JSP markup, so the parser keys off select names
+ * and the documented summary-table column labels instead of brittle row
+ * positions. It stays separate from networking so every shape can be tested.
+ */
+object AttendanceParser {
+
+    private val whitespace = Regex("\\s+")
+    private val semesterText = Regex("semester|sem\\s*\\d", RegexOption.IGNORE_CASE)
+
+    fun parseSemesters(html: String): AttendanceSemesterPage? {
+        val document = Jsoup.parse(html)
+        val select = document.selectFirst("select[name=htmlPageTopContainer_selectSem]")
+            ?: document.select("select[name*=selectSem], select[id*=selectSem]").firstOrNull()
+            ?: document.select("select").firstOrNull { candidate ->
+                candidate.select("option").any { option ->
+                    semesterText.containsMatchIn(normalize(option.text()))
+                }
+            }
+            ?: return null
+
+        val options = select.select("option").mapNotNull { option ->
+            val id = option.attr("value").trim()
+            if (id.isEmpty() || id == "0") return@mapNotNull null
+            val label = normalize(option.text()).ifEmpty { "Semester $id" }
+            AttendanceSemesterOption(id = id, label = label)
+        }
+
+        val selected = select.selectFirst("option[selected]")?.attr("value")?.trim()
+            ?.takeIf { value -> value.isNotEmpty() && value != "0" }
+            ?: document.selectFirst("input[name=htmlPageTopContainer_selectSem]")
+                ?.attr("value")?.trim()
+                ?.takeIf { value -> value.isNotEmpty() && value != "0" }
+
+        return AttendanceSemesterPage(
+            options = options,
+            selectedId = selected?.takeIf { id -> options.any { it.id == id } },
+        )
+    }
+
+    fun parseReport(
+        html: String,
+        semesterId: String,
+        semesterLabel: String,
+        fetchedAt: Long,
+    ): AttendanceReport? {
+        val document = Jsoup.parse(html)
+        val allRows = document.select("tr")
+
+        val headerRow = allRows.firstOrNull { row ->
+            columnsFor(cellsOf(row)) != null
+        } ?: return null
+
+        val columns = columnsFor(cellsOf(headerRow)) ?: return null
+        val table = headerRow.closest("table") ?: return null
+        val tableRows = table.select("tr").filter { row -> row.closest("table") == table }
+        val headerIndex = tableRows.indexOf(headerRow)
+
+        val courses = mutableListOf<AttendanceCourse>()
+        for (row in tableRows.drop(headerIndex + 1)) {
+            val cells = cellsOf(row)
+            if (cells.isEmpty() || columnsFor(cells) != null) continue
+            if (isTotalRow(cells)) continue
+
+            val code = cells.getOrElse(columns.code) { "" }
+            val name = cells.getOrElse(columns.name) { "" }
+            if (code.isBlank() && name.isBlank()) continue
+
+            val held = parseNumber(cells.getOrElse(columns.held) { "" })
+            val attended = parseNumber(cells.getOrElse(columns.attended) { "" })
+            val percentage = columns.percentage
+                ?.let { cells.getOrNull(it) }
+                ?.let(::parseNumber)
+                ?: if (held != null && held > 0.0 && attended != null) {
+                    (attended / held) * 100.0
+                } else {
+                    null
+                }
+
+            courses += AttendanceCourse(
+                code = code,
+                name = name,
+                type = columns.type?.let { cells.getOrNull(it) }.orEmpty(),
+                academicPeriod = columns.period?.let { cells.getOrNull(it) }.orEmpty(),
+                examType = columns.examType?.let { cells.getOrNull(it) }.orEmpty(),
+                classesHeld = held,
+                classesAttended = attended,
+                percentage = percentage,
+            )
+        }
+
+        return AttendanceReport(
+            semesterId = semesterId,
+            semesterLabel = semesterLabel,
+            courses = courses,
+            overallPercentage = weightedOverallPercentage(courses),
+            fetchedAt = fetchedAt,
+        )
+    }
+
+    private data class Columns(
+        val code: Int,
+        val name: Int,
+        val type: Int?,
+        val period: Int?,
+        val examType: Int?,
+        val held: Int,
+        val attended: Int,
+        val percentage: Int?,
+    )
+
+    private fun columnsFor(cells: List<String>): Columns? {
+        if (cells.isEmpty()) return null
+        val lower = cells.map { it.lowercase() }
+
+        fun find(vararg terms: String): Int? =
+            lower.indexOfFirst { cell -> terms.any { term -> cell.contains(term) } }
+                .takeIf { it >= 0 }
+
+        val code = find("course code") ?: find("course  code") ?: find("code")
+        val name = find("course name") ?: find("course")
+        val held = find("no of classes", "no. of classes", "classes held", "total classes", "hours")
+        val attended = find("class attended", "classes attended", "attended")
+        if (code == null || name == null || held == null || attended == null) return null
+
+        val percentage = find("percentage", "%")
+        val examType = find("exam type")
+        val type = lower.indexOfFirst { cell ->
+            cell == "type" || (cell.contains("type") && !cell.contains("exam"))
+        }.takeIf { it >= 0 }
+        val period = find("academic period", "period")
+
+        return Columns(
+            code = code,
+            name = name,
+            type = type,
+            period = period,
+            examType = examType,
+            held = held,
+            attended = attended,
+            percentage = percentage,
+        )
+    }
+
+    private fun cellsOf(row: Element): List<String> =
+        row.children()
+            .filter { child -> child.tagName() == "td" || child.tagName() == "th" }
+            .map { child -> normalize(child.text()) }
+
+    private fun isTotalRow(cells: List<String>): Boolean =
+        cells.any { cell -> cell.equals("Total", ignoreCase = true) }
+
+    private fun parseNumber(raw: String): Double? {
+        val cleaned = raw.replace(",", "")
+            .replace("%", "")
+            .trim()
+        if (cleaned.isEmpty() || cleaned == "-" || cleaned == "--" || cleaned.equals("NP", true)) {
+            return null
+        }
+        return cleaned.toDoubleOrNull()
+    }
+
+    private fun normalize(raw: String): String =
+        raw.replace('\u00A0', ' ')
+            .replace(whitespace, " ")
+            .trim()
+}

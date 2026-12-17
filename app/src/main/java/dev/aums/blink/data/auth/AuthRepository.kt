@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 
 /**
  * Coordinates saved credentials, encrypted cookie jars, CAS login, and the
@@ -22,22 +23,35 @@ import kotlinx.coroutines.withContext
 class AuthRepository(
     private val secureStore: KeystoreSecureStore,
     private val endpoints: PortalEndpoints = PortalEndpoints,
+    private val onLogout: suspend () -> Unit = {},
 ) {
 
     private val credentialStore = CredentialStore(secureStore)
     private val persistentJar = EncryptedCookieJar(secureStore, persistent = true)
     private val ephemeralJar = EncryptedCookieJar(secureStore, persistent = false)
 
+    private val persistentHttpClient = AumsAuthClient.defaultHttpClient(persistentJar)
+    private val ephemeralHttpClient = AumsAuthClient.defaultHttpClient(ephemeralJar)
+
     private val persistentClient = AumsAuthClient(
-        httpClient = AumsAuthClient.defaultHttpClient(persistentJar),
+        httpClient = persistentHttpClient,
         endpoints = endpoints,
     )
     private val ephemeralClient = AumsAuthClient(
-        httpClient = AumsAuthClient.defaultHttpClient(ephemeralJar),
+        httpClient = ephemeralHttpClient,
         endpoints = endpoints,
     )
 
+    @Volatile
     private var activeClient: AumsAuthClient = ephemeralClient
+
+    /**
+     * The OkHttp client sharing the active authenticated cookie jar.
+     * Data-layer clients (attendance, marks) use this so every portal request
+     * reuses the same session and does not trigger extra CAS logins.
+     */
+    fun currentHttpClient(): OkHttpClient =
+        if (activeClient === persistentClient) persistentHttpClient else ephemeralHttpClient
 
     private val mutex = Mutex()
     private val _state = MutableStateFlow<AuthState>(AuthState.Checking)
@@ -209,7 +223,78 @@ class AuthRepository(
             ephemeralJar.clear()
             secureStore.clearAll()
             activeClient = ephemeralClient
+            runCatching { onLogout() }
             _state.value = AuthState.SignedOut()
+        }
+    }
+
+    /**
+     * Re-authenticates once after a portal call reports an expired session.
+     * Returns true only when a fresh session was established. If the student
+     * opted out of remembering credentials, or the saved credentials are no
+     * longer valid, auth state moves to SignedOut and the login gate takes over.
+     */
+    suspend fun renewSession(): Boolean = withContext(Dispatchers.IO) {
+        mutex.withLock { renewSessionLocked() }
+    }
+
+    private suspend fun renewSessionLocked(): Boolean {
+        val current = _state.value as? AuthState.SignedIn ?: return false
+        val saved = credentialStore.load()
+        if (saved == null) {
+            ephemeralJar.clear()
+            persistentJar.clear()
+            activeClient = ephemeralClient
+            _state.value = AuthState.SignedOut(username = current.username)
+            return false
+        }
+
+        activeClient = persistentClient
+        persistentJar.clear()
+        return when (persistentClient.login(saved.username, saved.password)) {
+            LoginResult.SUCCESS -> {
+                _state.value = AuthState.SignedIn(saved.username)
+                true
+            }
+
+            LoginResult.INVALID_CREDENTIALS -> {
+                clearRememberedAuth()
+                _state.value = AuthState.SignedOut(
+                    username = saved.username,
+                    error = AuthError.INVALID_CREDENTIALS,
+                )
+                false
+            }
+
+            LoginResult.SESSION_CONFLICT -> {
+                persistentJar.clear()
+                _state.value = AuthState.SignedOut(
+                    username = saved.username,
+                    error = AuthError.SESSION_CONFLICT,
+                )
+                false
+            }
+
+            // Keep the signed-in shell (and any cached attendance) visible on
+            // transient failures so the next manual refresh can try again.
+            LoginResult.NETWORK_ERROR,
+            LoginResult.PORTAL_CHANGED,
+            LoginResult.UNKNOWN,
+            -> false
+        }
+    }
+
+    /** Called when a data endpoint returns the portal's other-device notice. */
+    suspend fun reportSessionConflict() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val username = (_state.value as? AuthState.SignedIn)?.username.orEmpty()
+            persistentJar.clear()
+            ephemeralJar.clear()
+            activeClient = ephemeralClient
+            _state.value = AuthState.SignedOut(
+                username = username,
+                error = AuthError.SESSION_CONFLICT,
+            )
         }
     }
 

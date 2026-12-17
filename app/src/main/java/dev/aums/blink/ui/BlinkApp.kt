@@ -64,7 +64,8 @@ enum class BlinkTab(
  *
  * Auth gating lives above this in the root composable; this shell only exists
  * once the student is signed in, so it receives the real [username] to show in
- * Settings and the [onLogout] callback wired to the auth layer.
+ * Settings and the [onLogout] callback wired to the auth layer. Attendance is
+ * injected as [attendanceContent] so its state holder can live above the shell.
  *
  * Tab state is local and saveable — no navigation library yet, so a rotation
  * or process restore lands the student back on the tab they were on.
@@ -73,6 +74,7 @@ enum class BlinkTab(
 fun BlinkApp(
     username: String,
     onLogout: () -> Unit,
+    attendanceContent: @Composable () -> Unit,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(BlinkTab.Attendance) }
 
@@ -93,7 +95,7 @@ fun BlinkApp(
                 .padding(innerPadding),
         ) {
             when (selectedTab) {
-                BlinkTab.Attendance -> AttendanceScreen()
+                BlinkTab.Attendance -> attendanceContent()
                 BlinkTab.Marks -> MarksScreen()
                 BlinkTab.Settings -> SettingsScreen(
                     username = username,
@@ -208,22 +210,10 @@ private fun BlinkBottomBar(
 }
 
 // ---------------------------------------------------------------------------
-// Destinations. Attendance and Marks remain Phase 1 placeholders — no data, no
-// sample values. Settings shows the real signed-in account from the auth layer.
+// Destinations. Attendance is supplied by the root via attendanceContent; Marks
+// remains a Phase 1 placeholder — no data, no sample values. Settings shows the
+// real signed-in account from the auth layer.
 // ---------------------------------------------------------------------------
-
-@Composable
-private fun AttendanceScreen() {
-    PhaseOneScreen(
-        eyebrow = "Attendance",
-        title = "Semester attendance",
-        summary = "Course-wise classes held, classes attended, and the weighted total, read straight from AUMS.",
-        icon = BlinkTab.Attendance.icon,
-        statusTitle = "Waiting on the data layer",
-        statusBody = "The screen is wired up. Course rows and totals will render here once the portal parser and cache arrive.",
-        sections = listOf("Semester", "Courses", "Weighted total"),
-    )
-}
 
 @Composable
 private fun MarksScreen() {
@@ -370,7 +360,7 @@ private fun AccountCard(
 
 /**
  * Shared layout for the placeholder destinations still waiting on data
- * (Attendance, Marks): an eyebrow, a title, one line of explanation, and a
+ * (Marks today): an eyebrow, a title, one line of explanation, and a
  * bordered status card. Deliberately flat — hairline border, no elevation.
  */
 @Composable

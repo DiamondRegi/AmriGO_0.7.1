@@ -13,6 +13,7 @@ fun BlinkRoot(
     state: AuthState,
     onLogin: (username: String, password: String, rememberMe: Boolean) -> Unit,
     onLogout: () -> Unit,
+    attendanceScreen: @Composable (username: String) -> Unit,
 ) {
     when (state) {
         AuthState.Checking -> AuthCheckingScreen()
@@ -25,6 +26,7 @@ fun BlinkRoot(
         is AuthState.SignedIn -> BlinkApp(
             username = state.username,
             onLogout = onLogout,
+            attendanceContent = { attendanceScreen(state.username) },
         )
     }
 }
