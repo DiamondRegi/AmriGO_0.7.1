@@ -1,0 +1,63 @@
+package dev.aums.blink.data.marks
+
+data class MarksSemesterOption(
+    val id: String,
+    val label: String,
+)
+
+data class MarksSemesterPage(
+    val options: List<MarksSemesterOption>,
+    val selectedId: String?,
+)
+
+enum class MarkCellStatus {
+    SCORE,
+    NOT_PUBLISHED,
+    EMPTY,
+    OTHER,
+}
+
+/**
+ * One course value in the marks matrix. [display] keeps the portal's exact
+ * text (for example `10.0` or `NP`), while [value] is set only for scores.
+ */
+data class MarkCell(
+    val display: String,
+    val value: Double?,
+    val status: MarkCellStatus,
+)
+
+data class MarksCourse(
+    val code: String,
+)
+
+data class MarksComponent(
+    val examName: String,
+    val academicPeriod: String,
+    val examType: String,
+    val cells: List<MarkCell>,
+)
+
+data class MarksReport(
+    val semesterId: String,
+    val semesterLabel: String,
+    val courses: List<MarksCourse>,
+    val components: List<MarksComponent>,
+    val fetchedAt: Long,
+)
+
+enum class MarksError {
+    NETWORK,
+    PORTAL_CHANGED,
+    SESSION_EXPIRED,
+    SESSION_CONFLICT,
+    UNKNOWN,
+}
+
+data class MarksUiState(
+    val semesters: List<MarksSemesterOption> = emptyList(),
+    val selectedSemesterId: String? = null,
+    val report: MarksReport? = null,
+    val isSyncing: Boolean = true,
+    val error: MarksError? = null,
+)

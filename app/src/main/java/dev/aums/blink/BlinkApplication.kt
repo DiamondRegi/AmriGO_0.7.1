@@ -6,6 +6,9 @@ import dev.aums.blink.data.attendance.AttendanceRepository
 import dev.aums.blink.data.auth.AuthRepository
 import dev.aums.blink.data.cache.AttendanceCache
 import dev.aums.blink.data.cache.BlinkDatabase
+import dev.aums.blink.data.cache.MarksCache
+import dev.aums.blink.data.marks.MarksApi
+import dev.aums.blink.data.marks.MarksRepository
 import dev.aums.blink.data.secure.KeystoreSecureStore
 
 class BlinkApplication : Application() {
@@ -18,15 +21,26 @@ class BlinkApplication : Application() {
         AttendanceCache(database.attendanceDao())
     }
 
+    private val marksCache: MarksCache by lazy {
+        MarksCache(database.marksDao())
+    }
+
     val authRepository: AuthRepository by lazy {
         AuthRepository(
             secureStore = KeystoreSecureStore(this),
-            onLogout = { attendanceCache.clearAll() },
+            onLogout = {
+                attendanceCache.clearAll()
+                marksCache.clearAll()
+            },
         )
     }
 
     private val attendanceApi: AttendanceApi by lazy {
         AttendanceApi(httpClientProvider = { authRepository.currentHttpClient() })
+    }
+
+    private val marksApi: MarksApi by lazy {
+        MarksApi(httpClientProvider = { authRepository.currentHttpClient() })
     }
 
     /**
@@ -38,6 +52,16 @@ class BlinkApplication : Application() {
             accountKey = username.trim().lowercase(),
             api = attendanceApi,
             cache = attendanceCache,
+            renewSession = authRepository::renewSession,
+            reportSessionConflict = authRepository::reportSessionConflict,
+        )
+
+    /** One marks repository per signed-in account key, matching attendance. */
+    fun marksRepository(username: String): MarksRepository =
+        MarksRepository(
+            accountKey = username.trim().lowercase(),
+            api = marksApi,
+            cache = marksCache,
             renewSession = authRepository::renewSession,
             reportSessionConflict = authRepository::reportSessionConflict,
         )

@@ -7,13 +7,16 @@ import dev.aums.blink.ui.auth.LoginScreen
 
 /**
  * Top-level auth gate: startup check -> login -> signed-in app shell.
+ *
+ * The signed-in content builder receives the real username so data
+ * repositories and their ViewModels stay scoped to the active account.
  */
 @Composable
 fun BlinkRoot(
     state: AuthState,
     onLogin: (username: String, password: String, rememberMe: Boolean) -> Unit,
     onLogout: () -> Unit,
-    attendanceScreen: @Composable (username: String) -> Unit,
+    signedInContent: @Composable (username: String) -> Unit,
 ) {
     when (state) {
         AuthState.Checking -> AuthCheckingScreen()
@@ -23,10 +26,6 @@ fun BlinkRoot(
             onLogin = onLogin,
         )
 
-        is AuthState.SignedIn -> BlinkApp(
-            username = state.username,
-            onLogout = onLogout,
-            attendanceContent = { attendanceScreen(state.username) },
-        )
+        is AuthState.SignedIn -> signedInContent(state.username)
     }
 }

@@ -64,8 +64,9 @@ enum class BlinkTab(
  *
  * Auth gating lives above this in the root composable; this shell only exists
  * once the student is signed in, so it receives the real [username] to show in
- * Settings and the [onLogout] callback wired to the auth layer. Attendance is
- * injected as [attendanceContent] so its state holder can live above the shell.
+ * Settings and the [onLogout] callback wired to the auth layer. Attendance and
+ * marks are injected as [attendanceContent] and [marksContent] so their state
+ * holders can live above the shell and survive tab switches.
  *
  * Tab state is local and saveable — no navigation library yet, so a rotation
  * or process restore lands the student back on the tab they were on.
@@ -75,6 +76,7 @@ fun BlinkApp(
     username: String,
     onLogout: () -> Unit,
     attendanceContent: @Composable () -> Unit,
+    marksContent: @Composable () -> Unit,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(BlinkTab.Attendance) }
 
@@ -96,7 +98,7 @@ fun BlinkApp(
         ) {
             when (selectedTab) {
                 BlinkTab.Attendance -> attendanceContent()
-                BlinkTab.Marks -> MarksScreen()
+                BlinkTab.Marks -> marksContent()
                 BlinkTab.Settings -> SettingsScreen(
                     username = username,
                     onLogout = onLogout,
@@ -210,23 +212,10 @@ private fun BlinkBottomBar(
 }
 
 // ---------------------------------------------------------------------------
-// Destinations. Attendance is supplied by the root via attendanceContent; Marks
-// remains a Phase 1 placeholder — no data, no sample values. Settings shows the
-// real signed-in account from the auth layer.
+// Destinations. Attendance and marks are supplied by the root via
+// attendanceContent and marksContent so each keeps its own state holder above
+// the shell. Settings shows the real signed-in account from the auth layer.
 // ---------------------------------------------------------------------------
-
-@Composable
-private fun MarksScreen() {
-    PhaseOneScreen(
-        eyebrow = "Marks",
-        title = "Published marks",
-        summary = "Exam-wise marks for the selected semester, shown exactly as the portal publishes them.",
-        icon = BlinkTab.Marks.icon,
-        statusTitle = "Waiting on the data layer",
-        statusBody = "The screen is wired up. Exam tables and per-course values will render here once the portal parser and cache arrive.",
-        sections = listOf("Semester", "Exams", "Course columns"),
-    )
-}
 
 /**
  * Settings: the account actually signed in on this device, plus the way out.
@@ -352,108 +341,6 @@ private fun AccountCard(
                 Text(
                     text = "Log out",
                     style = MaterialTheme.typography.labelLarge,
-                )
-            }
-        }
-    }
-}
-
-/**
- * Shared layout for the placeholder destinations still waiting on data
- * (Marks today): an eyebrow, a title, one line of explanation, and a
- * bordered status card. Deliberately flat — hairline border, no elevation.
- */
-@Composable
-private fun PhaseOneScreen(
-    eyebrow: String,
-    title: String,
-    summary: String,
-    icon: ImageVector,
-    statusTitle: String,
-    statusBody: String,
-    sections: List<String>,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
-    ) {
-        Spacer(Modifier.height(28.dp))
-        Text(
-            text = eyebrow.uppercase(),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.tertiary,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = summary,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(24.dp))
-        ShellStatusCard(
-            icon = icon,
-            title = statusTitle,
-            body = statusBody,
-        )
-        Spacer(Modifier.height(18.dp))
-        Text(
-            text = sections.joinToString(separator = "  ·  "),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(28.dp))
-    }
-}
-
-@Composable
-private fun ShellStatusCard(
-    icon: ImageVector,
-    title: String,
-    body: String,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Row(modifier = Modifier.padding(16.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(12.dp),
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = body,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }

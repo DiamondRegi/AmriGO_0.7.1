@@ -122,16 +122,17 @@ Format:
 ## Project layout
 
 - `app/src/main/java/dev/aums/blink/MainActivity.kt` — entry point and Compose root
-- `app/src/main/java/dev/aums/blink/BlinkApplication.kt` — owns the app-wide DB, auth repository, and per-account attendance repositories
-- `app/src/main/java/dev/aums/blink/ui/` — Compose theme, auth gate, login screen, attendance screen, and app shell
+- `app/src/main/java/dev/aums/blink/BlinkApplication.kt` — owns the app-wide DB, auth repository, and per-account attendance and marks repositories
+- `app/src/main/java/dev/aums/blink/ui/` — Compose theme, auth gate, login screen, attendance and marks screens, and app shell
 - `app/src/main/java/dev/aums/blink/data/auth/` — CAS endpoints, login HTML parser, auth client, repository, ViewModel
 - `app/src/main/java/dev/aums/blink/data/secure/` — Android Keystore encryption, saved credentials, encrypted cookie jar
 - `app/src/main/java/dev/aums/blink/data/attendance/` — attendance endpoints, HTML parser, OkHttp API, cache-first repository, ViewModel
-- `app/src/main/java/dev/aums/blink/data/cache/` — Room database, attendance entities/DAO, and cache mapping
+- `app/src/main/java/dev/aums/blink/data/marks/` — marks endpoints, matrix HTML parser, OkHttp API, cache-first repository, ViewModel
+- `app/src/main/java/dev/aums/blink/data/cache/` — Room database (v2), attendance and marks entities/DAOs, cache mapping, migration
 - `app/schemas/` — exported Room schemas (committed for future migrations)
 - `app/src/main/res/` — manifest resources, adaptive icon, theme, backup rules
 - `gradle/libs.versions.toml` — all dependency and plugin versions
-- Marks portal API, parsing, and cache UI are added in the next phase
+- Remaining v0.1 work: Settings polish (student name/roll, remember-me toggle, clear cache, version), signed release APK, and classmate distribution
 
 ## Build / Run / Test
 
