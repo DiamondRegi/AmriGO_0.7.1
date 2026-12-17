@@ -7,6 +7,10 @@ import org.junit.Test
 
 class MarksSemesterFilterTest {
 
+    private val options = (1..9).map { number ->
+        MarksSemesterOption(id = (589 + number).toString(), label = "Semester $number")
+    }
+
     @Test
     fun publishedMarksSemesterIds_keepsOnlyReportsWithComponents() {
         val headers = listOf(
@@ -39,5 +43,45 @@ class MarksSemesterFilterTest {
         )
 
         assertTrue(publishedMarksSemesterIds(headers).isEmpty())
+    }
+
+    @Test
+    fun visibleMarksSemesters_showsNextSemesterAfterLatestPublishedAndHidesLaterOnes() {
+        val visible = visibleMarksSemesters(
+            allOptions = options,
+            publishedIds = setOf("590"),
+        )
+
+        assertEquals(listOf("590", "591"), visible.map { it.id })
+    }
+
+    @Test
+    fun visibleMarksSemesters_keepsPublishedHolesAndStopsAfterNextSemester() {
+        val visible = visibleMarksSemesters(
+            allOptions = options,
+            publishedIds = setOf("590", "592"),
+        )
+
+        assertEquals(listOf("590", "591", "592", "593"), visible.map { it.id })
+    }
+
+    @Test
+    fun visibleMarksSemesters_showsAllSemestersWhenLatestIsPublished() {
+        val visible = visibleMarksSemesters(
+            allOptions = options,
+            publishedIds = setOf("590", "591", "592"),
+        )
+
+        assertEquals(listOf("590", "591", "592", "593"), visible.map { it.id })
+    }
+
+    @Test
+    fun visibleMarksSemesters_showsOnlyFirstSemesterWhenNothingIsPublished() {
+        val visible = visibleMarksSemesters(
+            allOptions = options,
+            publishedIds = emptySet(),
+        )
+
+        assertEquals(listOf("590"), visible.map { it.id })
     }
 }

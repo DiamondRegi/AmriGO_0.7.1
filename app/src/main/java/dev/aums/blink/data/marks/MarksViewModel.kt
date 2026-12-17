@@ -17,11 +17,13 @@ import kotlinx.coroutines.launch
  *
  * The portal may list semesters without any published marks. Cached report
  * headers tell us which semesters actually have marks immediately; unchecked
- * or known-empty semesters are probed with one lightweight action, and only
- * published semesters reach the selector. Probes run after the selected report
- * loads so cached data stays fast, and their results are cached for later
- * launches. Semester switches and pull-to-refresh cancel any in-flight request
- * so the UI always reflects the student's latest choice.
+ * or known-empty semesters are probed with one lightweight action. The selector
+ * shows published semesters plus the one immediately after the latest published
+ * semester (so the next semester can read "not published"), while later future
+ * semesters stay hidden. Probes run after the selected report loads so cached
+ * data stays fast, and their results are cached for later launches. Semester
+ * switches and pull-to-refresh cancel any in-flight request so the UI always
+ * reflects the student's latest choice.
  */
 class MarksViewModel(private val repository: MarksRepository) : ViewModel() {
 
@@ -70,11 +72,14 @@ class MarksViewModel(private val repository: MarksRepository) : ViewModel() {
             val cachedOptions = repository.cachedSemesters()
             val headers = repository.cachedReportHeaders()
             val publishedIds = publishedMarksSemesterIds(headers)
-            val cachedPublished = cachedOptions.filter { option -> option.id in publishedIds }
-            if (cachedPublished.isNotEmpty()) {
-                val selected = cachedPublished.last().id
+            val cachedVisible = visibleMarksSemesters(cachedOptions, publishedIds)
+            if (cachedVisible.isNotEmpty()) {
+                val selected = cachedVisible
+                    .lastOrNull { option -> option.id in publishedIds }
+                    ?.id
+                    ?: cachedVisible.first().id
                 _state.value = MarksUiState(
-                    semesters = cachedPublished,
+                    semesters = cachedVisible,
                     selectedSemesterId = selected,
                     report = repository.cachedReport(selected),
                     isSyncing = true,
@@ -102,10 +107,10 @@ class MarksViewModel(private val repository: MarksRepository) : ViewModel() {
                     val publishedIds = publishedMarksSemesterIds(headers).toMutableSet()
 
                     val current = _state.value
-                    val cachedPublished = allOptions.filter { option -> option.id in publishedIds }
+                    val visible = visibleMarksSemesters(allOptions, publishedIds)
                     val selected = current.selectedSemesterId
-                        ?.takeIf { id -> cachedPublished.any { option -> option.id == id } }
-                        ?: cachedPublished.lastOrNull()?.id
+                        ?.takeIf { id -> visible.any { option -> option.id == id } }
+                        ?: visible.lastOrNull { option -> option.id in publishedIds }?.id
                     val cachedReport = when {
                         selected == null -> null
                         current.report?.semesterId == selected -> current.report
@@ -114,7 +119,7 @@ class MarksViewModel(private val repository: MarksRepository) : ViewModel() {
 
                     _state.update {
                         it.copy(
-                            semesters = cachedPublished,
+                            semesters = visible,
                             selectedSemesterId = selected,
                             report = cachedReport,
                             error = null,
@@ -123,7 +128,7 @@ class MarksViewModel(private val repository: MarksRepository) : ViewModel() {
                     }
 
                     if (selected != null) {
-                        fetchReport(selected, cachedPublished)
+                        fetchReport(selected, allOptions)
                     }
 
                     val probeCandidates = allOptions.filter { option ->
@@ -136,6 +141,8 @@ class MarksViewModel(private val repository: MarksRepository) : ViewModel() {
 
                     if (probeCandidates.isEmpty()) {
                         if (selected == null) {
+                            selectFallbackSemester(allOptions, publishedIds)
+                        } else {
                             _state.update { it.copy(isSyncing = false) }
                         }
                         return
@@ -178,13 +185,11 @@ class MarksViewModel(private val repository: MarksRepository) : ViewModel() {
                     val report = result.value
                     if (report.components.isNotEmpty()) {
                         publishedIds.add(option.id)
-                        val published = allOptions.filter { candidate ->
-                            candidate.id in publishedIds
-                        }
+                        val visible = visibleMarksSemesters(allOptions, publishedIds)
                         if (autoSelecting) {
                             _state.update {
                                 it.copy(
-                                    semesters = published,
+                                    semesters = visible,
                                     selectedSemesterId = option.id,
                                     report = report,
                                     error = null,
@@ -192,7 +197,7 @@ class MarksViewModel(private val repository: MarksRepository) : ViewModel() {
                                 )
                             }
                         } else {
-                            _state.update { it.copy(semesters = published) }
+                            _state.update { it.copy(semesters = visible) }
                         }
                     }
                 }
@@ -211,8 +216,33 @@ class MarksViewModel(private val repository: MarksRepository) : ViewModel() {
             }
         }
 
-        if (_state.value.selectedSemesterId == null && _state.value.isSyncing) {
-            _state.update { it.copy(isSyncing = false) }
+        if (_state.value.selectedSemesterId == null) {
+            selectFallbackSemester(allOptions, publishedIds)
+        }
+    }
+
+    /**
+     * When no semester is published yet, still expose the first portal semester
+     * (selected) so it can show that semester's empty state; later semesters
+     * stay hidden until one publishes.
+     */
+    private suspend fun selectFallbackSemester(
+        allOptions: List<MarksSemesterOption>,
+        publishedIds: Set<String>,
+    ) {
+        val visible = visibleMarksSemesters(allOptions, publishedIds)
+        val fallback = visible.lastOrNull { option -> option.id in publishedIds }
+            ?: visible.firstOrNull()
+        val fallbackReport = fallback?.let { option -> repository.cachedReport(option.id) }
+        _state.update {
+            it.copy(
+                semesters = visible,
+                selectedSemesterId = fallback?.id,
+                report = fallbackReport ?: it.report?.takeIf { report ->
+                    report.semesterId == fallback?.id
+                },
+                isSyncing = false,
+            )
         }
     }
 
@@ -279,3 +309,23 @@ internal fun publishedMarksSemesterIds(headers: List<CachedMarksReportHeader>): 
         .filter { header -> header.componentCount > 0 }
         .map { header -> header.semesterId }
         .toSet()
+
+/**
+ * Portal semesters to show in the marks selector: every option up to and
+ * including the semester right after the latest published one. That next
+ * semester stays visible with its "not published" state; later semesters are
+ * hidden. With nothing published yet, only the first portal semester is shown.
+ */
+internal fun visibleMarksSemesters(
+    allOptions: List<MarksSemesterOption>,
+    publishedIds: Set<String>,
+): List<MarksSemesterOption> {
+    if (allOptions.isEmpty()) return emptyList()
+    val lastPublishedIndex = allOptions.indexOfLast { option -> option.id in publishedIds }
+    val lastVisibleIndex = if (lastPublishedIndex >= 0) {
+        minOf(lastPublishedIndex + 1, allOptions.lastIndex)
+    } else {
+        0
+    }
+    return allOptions.subList(0, lastVisibleIndex + 1)
+}
