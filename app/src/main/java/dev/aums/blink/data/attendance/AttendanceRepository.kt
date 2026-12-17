@@ -43,8 +43,23 @@ class AttendanceRepository(
     suspend fun syncReport(
         semesterId: String,
         semesterLabel: String,
+    ): AttendanceSyncResult<AttendanceReport> =
+        saveSyncedReport { api.fetchReport(semesterId, semesterLabel) }
+
+    /**
+     * Checks whether a non-published semester has data yet with one cheap
+     * request, caching the result so later launches can filter offline.
+     */
+    suspend fun syncReportProbe(
+        semesterId: String,
+        semesterLabel: String,
+    ): AttendanceSyncResult<AttendanceReport> =
+        saveSyncedReport { api.probeReport(semesterId, semesterLabel) }
+
+    private suspend fun saveSyncedReport(
+        call: suspend () -> AttendanceApiResult<AttendanceReport>,
     ): AttendanceSyncResult<AttendanceReport> {
-        val result = runPortalCall { api.fetchReport(semesterId, semesterLabel) }
+        val result = runPortalCall(call)
         if (result is AttendanceSyncResult.Success) {
             cache.saveReport(accountKey, result.value)
         }

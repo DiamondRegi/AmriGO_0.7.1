@@ -72,23 +72,52 @@ class AttendanceApi(
             is PageOutcome.Failure -> return@withContext AttendanceApiResult.Failure(change.error)
         }
 
-        val summary = postAction(AttendanceEndpoints.ACTION_SHOW_SUMMARY, semesterId)
-        when (summary) {
-            is PageOutcome.Success -> {
-                val report = AttendanceParser.parseReport(
-                    html = summary.html,
-                    semesterId = semesterId,
-                    semesterLabel = semesterLabel,
-                    fetchedAt = System.currentTimeMillis(),
-                ) ?: return@withContext AttendanceApiResult.Failure(AttendanceError.PORTAL_CHANGED)
+        summaryReport(
+            summary = postAction(AttendanceEndpoints.ACTION_SHOW_SUMMARY, semesterId),
+            semesterId = semesterId,
+            semesterLabel = semesterLabel,
+        )
+    }
 
+    /**
+     * Lightweight discovery probe: the summary action reads
+     * `htmlPageTopContainer_selectSem` directly, so one POST tells whether a
+     * semester has published attendance. Used only to filter the semester
+     * selector; full report loads still follow the page flow above.
+     */
+    suspend fun probeReport(
+        semesterId: String,
+        semesterLabel: String,
+    ): AttendanceApiResult<AttendanceReport> = withContext(Dispatchers.IO) {
+        summaryReport(
+            summary = postAction(AttendanceEndpoints.ACTION_SHOW_SUMMARY, semesterId),
+            semesterId = semesterId,
+            semesterLabel = semesterLabel,
+        )
+    }
+
+    private fun summaryReport(
+        summary: PageOutcome,
+        semesterId: String,
+        semesterLabel: String,
+    ): AttendanceApiResult<AttendanceReport> = when (summary) {
+        is PageOutcome.Success -> {
+            val report = AttendanceParser.parseReport(
+                html = summary.html,
+                semesterId = semesterId,
+                semesterLabel = semesterLabel,
+                fetchedAt = System.currentTimeMillis(),
+            )
+            if (report == null) {
+                AttendanceApiResult.Failure(AttendanceError.PORTAL_CHANGED)
+            } else {
                 AttendanceApiResult.Success(report)
             }
-
-            PageOutcome.SessionExpired -> AttendanceApiResult.SessionExpired
-            PageOutcome.SessionConflict -> AttendanceApiResult.SessionConflict
-            is PageOutcome.Failure -> AttendanceApiResult.Failure(summary.error)
         }
+
+        PageOutcome.SessionExpired -> AttendanceApiResult.SessionExpired
+        PageOutcome.SessionConflict -> AttendanceApiResult.SessionConflict
+        is PageOutcome.Failure -> AttendanceApiResult.Failure(summary.error)
     }
 
     private suspend fun getPage(): PageOutcome = execute(
