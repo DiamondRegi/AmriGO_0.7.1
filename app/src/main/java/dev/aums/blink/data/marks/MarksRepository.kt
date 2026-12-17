@@ -43,8 +43,23 @@ class MarksRepository(
     suspend fun syncReport(
         semesterId: String,
         semesterLabel: String,
+    ): MarksSyncResult<MarksReport> =
+        saveSyncedReport { api.fetchReport(semesterId, semesterLabel) }
+
+    /**
+     * Checks whether a non-published semester has marks yet with one cheap
+     * request, caching the result so later launches can filter offline.
+     */
+    suspend fun syncReportProbe(
+        semesterId: String,
+        semesterLabel: String,
+    ): MarksSyncResult<MarksReport> =
+        saveSyncedReport { api.probeReport(semesterId, semesterLabel) }
+
+    private suspend fun saveSyncedReport(
+        call: suspend () -> MarksApiResult<MarksReport>,
     ): MarksSyncResult<MarksReport> {
-        val result = runPortalCall { api.fetchReport(semesterId, semesterLabel) }
+        val result = runPortalCall(call)
         if (result is MarksSyncResult.Success) {
             cache.saveReport(accountKey, result.value)
         }

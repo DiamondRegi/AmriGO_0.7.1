@@ -1551,14 +1551,14 @@ private fun NoSemestersState(onRefresh: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "No semesters found",
+            text = "No marks published yet",
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "AUMS didn't list any semesters. Pull down or retry to check again.",
+            text = "No published marks were found for your account. Pull down or retry to check again.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

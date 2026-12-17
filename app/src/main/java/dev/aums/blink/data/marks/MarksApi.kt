@@ -63,22 +63,51 @@ class MarksApi(
             is PageOutcome.Failure -> return@withContext MarksApiResult.Failure(init.error)
         }
 
-        when (val selected = postSemester(semesterId)) {
-            is PageOutcome.Success -> {
-                val report = MarksParser.parseReport(
-                    html = selected.html,
-                    semesterId = semesterId,
-                    semesterLabel = semesterLabel,
-                    fetchedAt = System.currentTimeMillis(),
-                ) ?: return@withContext MarksApiResult.Failure(MarksError.PORTAL_CHANGED)
+        reportFrom(
+            outcome = postSemester(semesterId),
+            semesterId = semesterId,
+            semesterLabel = semesterLabel,
+        )
+    }
 
+    /**
+     * Lightweight discovery probe: selecting a semester directly with the
+     * marks action tells whether that semester has published marks, without
+     * loading the init page first. Used only to filter the semester selector.
+     */
+    suspend fun probeReport(
+        semesterId: String,
+        semesterLabel: String,
+    ): MarksApiResult<MarksReport> = withContext(Dispatchers.IO) {
+        reportFrom(
+            outcome = postSemester(semesterId),
+            semesterId = semesterId,
+            semesterLabel = semesterLabel,
+        )
+    }
+
+    private fun reportFrom(
+        outcome: PageOutcome,
+        semesterId: String,
+        semesterLabel: String,
+    ): MarksApiResult<MarksReport> = when (outcome) {
+        is PageOutcome.Success -> {
+            val report = MarksParser.parseReport(
+                html = outcome.html,
+                semesterId = semesterId,
+                semesterLabel = semesterLabel,
+                fetchedAt = System.currentTimeMillis(),
+            )
+            if (report == null) {
+                MarksApiResult.Failure(MarksError.PORTAL_CHANGED)
+            } else {
                 MarksApiResult.Success(report)
             }
-
-            PageOutcome.SessionExpired -> MarksApiResult.SessionExpired
-            PageOutcome.SessionConflict -> MarksApiResult.SessionConflict
-            is PageOutcome.Failure -> MarksApiResult.Failure(selected.error)
         }
+
+        PageOutcome.SessionExpired -> MarksApiResult.SessionExpired
+        PageOutcome.SessionConflict -> MarksApiResult.SessionConflict
+        is PageOutcome.Failure -> MarksApiResult.Failure(outcome.error)
     }
 
     private suspend fun getPage(): PageOutcome = execute(
