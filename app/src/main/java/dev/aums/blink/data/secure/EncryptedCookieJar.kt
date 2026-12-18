@@ -14,12 +14,31 @@ import org.json.JSONObject
  */
 class EncryptedCookieJar(
     private val secureStore: KeystoreSecureStore,
-    private val persistent: Boolean,
+    persistent: Boolean,
 ) : CookieJar {
 
+    @Volatile
+    private var persistent: Boolean = persistent
     private val lock = Any()
     private val cookies = mutableListOf<Cookie>()
     private var loaded = false
+
+    /**
+     * Turns disk persistence on or off without losing the live in-memory
+     * session. Turning it off removes the encrypted cookie payload immediately;
+     * turning it on writes the current cookies so the next launch can reuse them.
+     */
+    fun setPersistence(enabled: Boolean) {
+        synchronized(lock) {
+            ensureLoaded()
+            persistent = enabled
+            if (enabled) {
+                writeCookies()
+            } else {
+                secureStore.remove(KEY)
+            }
+        }
+    }
 
     override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
         synchronized(lock) {
@@ -51,7 +70,7 @@ class EncryptedCookieJar(
         synchronized(lock) {
             loaded = true
             cookies.clear()
-            if (persistent) secureStore.remove(KEY)
+            secureStore.remove(KEY)
         }
     }
 

@@ -1,5 +1,7 @@
 package dev.aums.blink.data.attendance
 
+import dev.aums.blink.data.profile.StudentProfile
+
 data class AttendanceSemesterOption(
     val id: String,
     val label: String,
@@ -27,6 +29,7 @@ data class AttendanceReport(
     val courses: List<AttendanceCourse>,
     val overallPercentage: Double?,
     val fetchedAt: Long,
+    val studentProfile: StudentProfile? = null,
 )
 
 enum class AttendanceError {

@@ -44,3 +44,15 @@ data class CachedAttendanceCourseEntity(
     @ColumnInfo(name = "classes_attended") val classesAttended: Double?,
     @ColumnInfo(name = "percentage") val percentage: Double?,
 )
+
+@Entity(
+    tableName = "student_profiles",
+    primaryKeys = ["account_key"],
+)
+data class CachedStudentProfileEntity(
+    @ColumnInfo(name = "account_key") val accountKey: String,
+    @ColumnInfo(name = "name") val name: String,
+    @ColumnInfo(name = "roll_number") val rollNumber: String,
+    @ColumnInfo(name = "program_branch") val programBranch: String,
+    @ColumnInfo(name = "fetched_at") val fetchedAt: Long,
+)

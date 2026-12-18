@@ -3,6 +3,9 @@ package dev.aums.blink.data.cache
 import dev.aums.blink.data.attendance.AttendanceCourse
 import dev.aums.blink.data.attendance.AttendanceReport
 import dev.aums.blink.data.attendance.AttendanceSemesterOption
+import dev.aums.blink.data.profile.StudentProfile
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
 data class CachedReportHeader(
     val semesterId: String,
@@ -58,10 +61,28 @@ class AttendanceCache(private val dao: AttendanceDao) {
             courses = courses,
             overallPercentage = header.overallPercentage,
             fetchedAt = header.fetchedAt,
+            studentProfile = dao.getStudentProfile(accountKey)?.toModel(),
         )
     }
 
+    suspend fun getStudentProfile(accountKey: String): StudentProfile? =
+        dao.getStudentProfile(accountKey)?.toModel()
+
+    fun observeStudentProfile(accountKey: String): Flow<StudentProfile?> =
+        dao.observeStudentProfile(accountKey).map { entity -> entity?.toModel() }
+
     suspend fun saveReport(accountKey: String, report: AttendanceReport) {
+        report.studentProfile?.let { profile ->
+            dao.insertStudentProfile(
+                CachedStudentProfileEntity(
+                    accountKey = accountKey,
+                    name = profile.name,
+                    rollNumber = profile.rollNumber,
+                    programBranch = profile.programBranch,
+                    fetchedAt = report.fetchedAt,
+                ),
+            )
+        }
         dao.saveReport(
             report = CachedAttendanceReportEntity(
                 accountKey = accountKey,
@@ -102,3 +123,10 @@ class AttendanceCache(private val dao: AttendanceDao) {
         dao.clearAll()
     }
 }
+
+private fun CachedStudentProfileEntity.toModel(): StudentProfile =
+    StudentProfile(
+        name = name,
+        rollNumber = rollNumber,
+        programBranch = programBranch,
+    )

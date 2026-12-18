@@ -17,8 +17,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedMarksCourseEntity::class,
         CachedMarksComponentEntity::class,
         CachedMarksValueEntity::class,
+        CachedStudentProfileEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class BlinkDatabase : RoomDatabase() {
@@ -87,13 +88,31 @@ abstract class BlinkDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the Phase 5 student profile cache table (name, roll number,
+         * branch) parsed from the attendance page for Settings.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `student_profiles` (" +
+                        "`account_key` TEXT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`roll_number` TEXT NOT NULL, " +
+                        "`program_branch` TEXT NOT NULL, " +
+                        "`fetched_at` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`account_key`))",
+                )
+            }
+        }
+
         fun create(context: Context): BlinkDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 BlinkDatabase::class.java,
                 NAME,
             )
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

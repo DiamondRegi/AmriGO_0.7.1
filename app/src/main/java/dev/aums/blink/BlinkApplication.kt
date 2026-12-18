@@ -9,7 +9,9 @@ import dev.aums.blink.data.cache.BlinkDatabase
 import dev.aums.blink.data.cache.MarksCache
 import dev.aums.blink.data.marks.MarksApi
 import dev.aums.blink.data.marks.MarksRepository
+import dev.aums.blink.data.profile.StudentProfile
 import dev.aums.blink.data.secure.KeystoreSecureStore
+import kotlinx.coroutines.flow.Flow
 
 class BlinkApplication : Application() {
 
@@ -28,12 +30,23 @@ class BlinkApplication : Application() {
     val authRepository: AuthRepository by lazy {
         AuthRepository(
             secureStore = KeystoreSecureStore(this),
-            onLogout = {
-                attendanceCache.clearAll()
-                marksCache.clearAll()
-            },
+            onLogout = { clearCaches() },
         )
     }
+
+    /**
+     * Removes all cached portal data for every account. Used by logout and
+     * Settings > Clear cache; credentials and the active session stay intact
+     * for the clear-cache path.
+     */
+    suspend fun clearCaches() {
+        attendanceCache.clearAll()
+        marksCache.clearAll()
+    }
+
+    /** Cached student name/roll for Settings, updated by attendance syncs. */
+    fun observeStudentProfile(username: String): Flow<StudentProfile?> =
+        attendanceCache.observeStudentProfile(username.trim().lowercase())
 
     private val attendanceApi: AttendanceApi by lazy {
         AttendanceApi(httpClientProvider = { authRepository.currentHttpClient() })

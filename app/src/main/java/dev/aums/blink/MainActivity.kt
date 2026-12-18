@@ -4,17 +4,26 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.aums.blink.data.attendance.AttendanceViewModel
+import dev.aums.blink.data.auth.AuthState
 import dev.aums.blink.data.auth.AuthViewModel
 import dev.aums.blink.data.marks.MarksViewModel
+import dev.aums.blink.data.settings.SettingsViewModel
 import dev.aums.blink.ui.BlinkApp
 import dev.aums.blink.ui.BlinkRoot
+import dev.aums.blink.ui.SessionViewModelStore
 import dev.aums.blink.ui.attendance.AttendanceScreen
 import dev.aums.blink.ui.marks.MarksScreen
+import dev.aums.blink.ui.settings.SettingsScreen
 import dev.aums.blink.ui.theme.BlinkTheme
 
 /**
@@ -39,47 +48,92 @@ class MainActivity : ComponentActivity() {
                 val authViewModel: AuthViewModel = viewModel(factory = factory)
                 val state by authViewModel.state.collectAsStateWithLifecycle()
 
+                // Signed-in view models live in a child store that is dropped
+                // whenever auth leaves SignedIn (including logout and session
+                // conflict), so no student data lingers in memory for the next
+                // sign-in. Rotation keeps the holder and its store.
+                val sessionStore: SessionViewModelStore = viewModel()
+                LaunchedEffect(state) {
+                    if (state is AuthState.SignedOut) sessionStore.reset()
+                }
+
                 BlinkRoot(
                     state = state,
                     onLogin = authViewModel::login,
                     onLogout = authViewModel::logout,
                     signedInContent = { username ->
-                        val attendanceFactory = remember(username) {
-                            AttendanceViewModel.Factory(app.attendanceRepository(username))
+                        val sessionOwner = remember(sessionStore.generation) {
+                            object : ViewModelStoreOwner {
+                                override val viewModelStore: ViewModelStore = sessionStore.store
+                            }
                         }
-                        val attendanceViewModel: AttendanceViewModel = viewModel(
-                            key = "attendance:$username",
-                            factory = attendanceFactory,
-                        )
-                        val attendanceState by attendanceViewModel.state.collectAsStateWithLifecycle()
+                        CompositionLocalProvider(LocalViewModelStoreOwner provides sessionOwner) {
+                            val attendanceFactory = remember(username) {
+                                AttendanceViewModel.Factory(app.attendanceRepository(username))
+                            }
+                            val attendanceViewModel: AttendanceViewModel = viewModel(
+                                key = "attendance:$username",
+                                factory = attendanceFactory,
+                            )
+                            val attendanceState by
+                                attendanceViewModel.state.collectAsStateWithLifecycle()
 
-                        val marksFactory = remember(username) {
-                            MarksViewModel.Factory(app.marksRepository(username))
+                            val marksFactory = remember(username) {
+                                MarksViewModel.Factory(app.marksRepository(username))
+                            }
+                            val marksViewModel: MarksViewModel = viewModel(
+                                key = "marks:$username",
+                                factory = marksFactory,
+                            )
+                            val marksState by marksViewModel.state.collectAsStateWithLifecycle()
+
+                            val settingsFactory = remember(username) {
+                                SettingsViewModel.Factory(
+                                    authRepository = app.authRepository,
+                                    profileFlow = app.observeStudentProfile(username),
+                                    onClearCache = {
+                                        app.clearCaches()
+                                        attendanceViewModel.refresh()
+                                        marksViewModel.refresh()
+                                    },
+                                )
+                            }
+                            val settingsViewModel: SettingsViewModel = viewModel(
+                                key = "settings:$username",
+                                factory = settingsFactory,
+                            )
+                            val settingsState by
+                                settingsViewModel.state.collectAsStateWithLifecycle()
+
+                            BlinkApp(
+                                attendanceContent = {
+                                    AttendanceScreen(
+                                        state = attendanceState,
+                                        onSelectSemester = attendanceViewModel::selectSemester,
+                                        onRefresh = attendanceViewModel::refresh,
+                                    )
+                                },
+                                marksContent = {
+                                    MarksScreen(
+                                        state = marksState,
+                                        onSelectSemester = marksViewModel::selectSemester,
+                                        onRefresh = marksViewModel::refresh,
+                                    )
+                                },
+                                settingsContent = {
+                                    SettingsScreen(
+                                        username = username,
+                                        state = settingsState,
+                                        onLogout = authViewModel::logout,
+                                        onDisableAutoLogin = settingsViewModel::disableAutoLogin,
+                                        onEnableAutoLogin = settingsViewModel::enableAutoLogin,
+                                        onClearAutoLoginError =
+                                            settingsViewModel::clearAutoLoginError,
+                                        onClearCache = settingsViewModel::clearCache,
+                                    )
+                                },
+                            )
                         }
-                        val marksViewModel: MarksViewModel = viewModel(
-                            key = "marks:$username",
-                            factory = marksFactory,
-                        )
-                        val marksState by marksViewModel.state.collectAsStateWithLifecycle()
-
-                        BlinkApp(
-                            username = username,
-                            onLogout = authViewModel::logout,
-                            attendanceContent = {
-                                AttendanceScreen(
-                                    state = attendanceState,
-                                    onSelectSemester = attendanceViewModel::selectSemester,
-                                    onRefresh = attendanceViewModel::refresh,
-                                )
-                            },
-                            marksContent = {
-                                MarksScreen(
-                                    state = marksState,
-                                    onSelectSemester = marksViewModel::selectSemester,
-                                    onRefresh = marksViewModel::refresh,
-                                )
-                            },
-                        )
                     },
                 )
             }

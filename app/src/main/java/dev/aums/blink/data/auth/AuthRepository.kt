@@ -27,13 +27,13 @@ class AuthRepository(
 ) {
 
     private val credentialStore = CredentialStore(secureStore)
-    private val persistentJar = EncryptedCookieJar(secureStore, persistent = true)
+    private var persistentJar = EncryptedCookieJar(secureStore, persistent = true)
     private val ephemeralJar = EncryptedCookieJar(secureStore, persistent = false)
 
-    private val persistentHttpClient = AumsAuthClient.defaultHttpClient(persistentJar)
+    private var persistentHttpClient = AumsAuthClient.defaultHttpClient(persistentJar)
     private val ephemeralHttpClient = AumsAuthClient.defaultHttpClient(ephemeralJar)
 
-    private val persistentClient = AumsAuthClient(
+    private var persistentClient = AumsAuthClient(
         httpClient = persistentHttpClient,
         endpoints = endpoints,
     )
@@ -45,13 +45,20 @@ class AuthRepository(
     @Volatile
     private var activeClient: AumsAuthClient = ephemeralClient
 
+    @Volatile
+    private var activeHttpClient: OkHttpClient = ephemeralHttpClient
+
+    private fun activate(client: AumsAuthClient, httpClient: OkHttpClient) {
+        activeClient = client
+        activeHttpClient = httpClient
+    }
+
     /**
      * The OkHttp client sharing the active authenticated cookie jar.
      * Data-layer clients (attendance, marks) use this so every portal request
      * reuses the same session and does not trigger extra CAS logins.
      */
-    fun currentHttpClient(): OkHttpClient =
-        if (activeClient === persistentClient) persistentHttpClient else ephemeralHttpClient
+    fun currentHttpClient(): OkHttpClient = activeHttpClient
 
     private val mutex = Mutex()
     private val _state = MutableStateFlow<AuthState>(AuthState.Checking)
@@ -67,12 +74,12 @@ class AuthRepository(
         _state.value = AuthState.Checking
         val saved = credentialStore.load()
         if (saved == null) {
-            activeClient = ephemeralClient
+            activate(ephemeralClient, ephemeralHttpClient)
             _state.value = AuthState.SignedOut()
             return
         }
 
-        activeClient = persistentClient
+        activate(persistentClient, persistentHttpClient)
         when (persistentClient.validateSession()) {
             SessionStatus.VALID -> {
                 _state.value = AuthState.SignedIn(saved.username)
@@ -166,12 +173,12 @@ class AuthRepository(
         )
 
         if (rememberMe) {
-            activeClient = persistentClient
+            activate(persistentClient, persistentHttpClient)
             persistentJar.clear()
         } else {
             clearRememberedAuth()
             ephemeralJar.clear()
-            activeClient = ephemeralClient
+            activate(ephemeralClient, ephemeralHttpClient)
         }
 
         when (activeClient.login(cleanUsername, password)) {
@@ -222,7 +229,7 @@ class AuthRepository(
             clearRememberedAuth()
             ephemeralJar.clear()
             secureStore.clearAll()
-            activeClient = ephemeralClient
+            activate(ephemeralClient, ephemeralHttpClient)
             runCatching { onLogout() }
             _state.value = AuthState.SignedOut()
         }
@@ -244,12 +251,12 @@ class AuthRepository(
         if (saved == null) {
             ephemeralJar.clear()
             persistentJar.clear()
-            activeClient = ephemeralClient
+            activate(ephemeralClient, ephemeralHttpClient)
             _state.value = AuthState.SignedOut(username = current.username)
             return false
         }
 
-        activeClient = persistentClient
+        activate(persistentClient, persistentHttpClient)
         persistentJar.clear()
         return when (persistentClient.login(saved.username, saved.password)) {
             LoginResult.SUCCESS -> {
@@ -290,11 +297,76 @@ class AuthRepository(
             val username = (_state.value as? AuthState.SignedIn)?.username.orEmpty()
             persistentJar.clear()
             ephemeralJar.clear()
-            activeClient = ephemeralClient
+            activate(ephemeralClient, ephemeralHttpClient)
             _state.value = AuthState.SignedOut(
                 username = username,
                 error = AuthError.SESSION_CONFLICT,
             )
+        }
+    }
+
+    /** Whether encrypted credentials are currently stored for auto-login. */
+    suspend fun autoLoginEnabled(): Boolean = withContext(Dispatchers.IO) {
+        credentialStore.load() != null
+    }
+
+    /**
+     * Turns auto-login off for the current session without signing the student
+     * out: saved credentials are deleted and the live cookie jar stops writing
+     * to disk (its in-memory cookies keep the session alive until logout/exit).
+     */
+    suspend fun disableAutoLogin() = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            credentialStore.clear()
+            persistentJar.setPersistence(false)
+        }
+    }
+
+    /**
+     * Turns auto-login on from Settings. The password is verified with a fresh
+     * portal login before encrypted credentials are saved; on success that new
+     * session becomes the active one. Failure leaves the existing session and
+     * auto-login state untouched.
+     */
+    suspend fun enableAutoLogin(password: String): LoginResult = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val current = _state.value as? AuthState.SignedIn
+                ?: return@withLock LoginResult.UNKNOWN
+            if (password.isEmpty()) return@withLock LoginResult.INVALID_CREDENTIALS
+
+            val freshJar = EncryptedCookieJar(secureStore, persistent = false)
+            val freshHttpClient = AumsAuthClient.defaultHttpClient(freshJar)
+            val freshClient = AumsAuthClient(
+                httpClient = freshHttpClient,
+                endpoints = endpoints,
+            )
+
+            when (val result = freshClient.login(current.username, password)) {
+                LoginResult.SUCCESS -> {
+                    if (!credentialStore.save(
+                            SavedCredentials(
+                                username = current.username,
+                                password = password,
+                            ),
+                        )
+                    ) {
+                        freshJar.clear()
+                        return@withLock LoginResult.UNKNOWN
+                    }
+                    freshJar.setPersistence(true)
+                    persistentJar = freshJar
+                    persistentHttpClient = freshHttpClient
+                    persistentClient = freshClient
+                    activate(persistentClient, persistentHttpClient)
+                    _state.value = AuthState.SignedIn(current.username)
+                    LoginResult.SUCCESS
+                }
+
+                else -> {
+                    freshJar.clear()
+                    result
+                }
+            }
         }
     }
 

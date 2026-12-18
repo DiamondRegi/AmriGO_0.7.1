@@ -8,9 +8,11 @@ A fast, native Android app for the Amrita AUMS portal, built for students.
 
 **v0.1 scope:**
 - Secure login with encrypted auto-login
-- Attendance summary by semester
-- Marks by semester
+- Attendance summary by semester (published semesters only)
+- Marks by semester (published semesters plus the next upcoming one)
 - Local caching so cached data appears instantly
+- Settings with portal student name/roll, auto-login toggle, clear cache, logout, version, and unofficial notice
+- Signed release APK for classmate distribution
 
 **Not in v0.1:**
 - Sakai course pages, lab downloads, notifications, iOS, backend server
@@ -41,6 +43,10 @@ Rules:
 - Fetch attendance and marks in **parallel**.
 - Only call the endpoints needed. Never load the full portal home page or menus.
 - Isolate all portal URLs, form actions, and HTML parsing in one API/data layer so portal changes are easy to fix.
+- **Cache scoping:** Room cache is keyed by normalized username (`trim().lowercase()`). Logout clears the Room database tables, encrypted credentials/cookies, and the signed-in ViewModels (`SessionViewModelStore`); Settings > Clear cache clears only the Room cache and refreshes both tabs.
+- **Semester selectors:** Attendance shows only semesters with published attendance (`course_count > 0`). Marks shows portal options through one semester after the latest published one (or the first option when none are published), using cached `componentCount`; empty next semesters can be selected and show “No marks published for this semester”. Never hardcode semester IDs or counts.
+- **Session expiry:** Data APIs ask `AuthRepository.currentHttpClient()` on every call. One transparent `renewSession()` attempt handles expired sessions; explicit `reportSessionConflict()` signs out with the conflict message.
+- **Settings profile:** The student name, roll number, and program/branch are parsed from the attendance summary page header and cached per account so Settings works offline. The stored password is never displayed or prefilled; enabling auto-login re-verifies the password with a fresh portal login before saving.
 
 ## Security rules (must follow)
 
@@ -70,6 +76,8 @@ Rules:
     - `htmlPageTopContainer_status=`
     - `htmlPageTopContainer_notify=I`
   - Semester options observed: `590`–`597` = semesters 1–8, `857` = semester 9; `0` = Select. Only semesters with data return summary rows.
+  - The summary response also carries the student header (`Roll No:`, `Name:`, `Academic Program & Branch:`), wrapped in nested layout tables; parse only leaf rows whose cells are label/value pairs.
+  - A single summary POST (`UMS-ATD_SHOW_ATDSUMMARY_SCREEN`) is enough to probe whether a semester has published attendance; probe results are stored in the existing report cache, so use `course_count > 0` instead of fetching all nine semesters up front.
   - Summary table columns: `Course Code | Course Name | Type | Academic Period | Exam Type | No of Classes | Class Attended | %`
   - Each course+type is one row (`Theory` or `Practical/Clinical`); a following `Total` row repeats the combined % for that course with blank code/name/held/attended. Skip `Total` rows when building course items.
   - Values may be decimals (`6.0`, `85.71`). Portal does not show an overall percentage — compute weighted overall from attended/held if shown.
@@ -83,6 +91,8 @@ Rules:
     - `htmlPageTopContainer_status=`
     - `htmlPageTopContainer_notify=I`
   - Mark report table: header row `Exam Name | Academic Period | Exam Type | <course code>...`; following rows are exam components (e.g. Assignment, Class test I, Midterm evaluation) with period, type (`Regular`), then one value per course. Cells may be empty, numeric (`10.0`), or `NP` (Not Published). A semester with no data returns the page/header with no mark rows and the `NP: Not Published` legend.
+  - A single POST with `htmlPageTopContainer_action=UMS-EVAL_STUDMARKVIEW_SELSEM_SCREEN` works as a probe without the init GET; its result sets `componentCount` for selector visibility.
+  - Semester visibility: compute from cached portal option order and `componentCount > 0`, e.g. Sem 1 published, Sem 2 & 3 not → show Sem 1 and Sem 2, hide Sem 3; nothing published → show only the first option. Attendance never uses this rule.
   - Separate View Grades page exists at `/aums/Jsp/StudentGrade/StudentPerformanceWithSurvey.jsp?action=UMS-EVAL_STUDPERFORMSURVEY_INIT_SCREEN&isMenu=true`; not part of v0.1 unless scope changes.
 - **Sakai:** out of scope for v0.1.
 
@@ -121,18 +131,20 @@ Format:
 
 ## Project layout
 
-- `app/src/main/java/dev/aums/blink/MainActivity.kt` — entry point and Compose root
-- `app/src/main/java/dev/aums/blink/BlinkApplication.kt` — owns the app-wide DB, auth repository, and per-account attendance and marks repositories
-- `app/src/main/java/dev/aums/blink/ui/` — Compose theme, auth gate, login screen, attendance and marks screens, and app shell
+- `app/src/main/java/dev/aums/blink/MainActivity.kt` — entry point, Compose root, and session-scoped ViewModel store wiring
+- `app/src/main/java/dev/aums/blink/BlinkApplication.kt` — owns the app-wide DB, auth repository, caches, and shared attendance/marks API/repository factories
+- `app/src/main/java/dev/aums/blink/ui/` — Compose theme, auth gate, login screen, attendance/marks/settings screens, app shell, and `SessionViewModelStore`
 - `app/src/main/java/dev/aums/blink/data/auth/` — CAS endpoints, login HTML parser, auth client, repository, ViewModel
 - `app/src/main/java/dev/aums/blink/data/secure/` — Android Keystore encryption, saved credentials, encrypted cookie jar
 - `app/src/main/java/dev/aums/blink/data/attendance/` — attendance endpoints, HTML parser, OkHttp API, cache-first repository, ViewModel
 - `app/src/main/java/dev/aums/blink/data/marks/` — marks endpoints, matrix HTML parser, OkHttp API, cache-first repository, ViewModel
-- `app/src/main/java/dev/aums/blink/data/cache/` — Room database (v2), attendance and marks entities/DAOs, cache mapping, migration
-- `app/schemas/` — exported Room schemas (committed for future migrations)
+- `app/src/main/java/dev/aums/blink/data/profile/` — cached `StudentProfile` model used by Settings
+- `app/src/main/java/dev/aums/blink/data/settings/` — `SettingsViewModel` for profile, auto-login toggle, and clear-cache actions
+- `app/src/main/java/dev/aums/blink/data/cache/` — Room database (v3), attendance/marks/profile entities and DAOs, cache mapping, migrations
+- `app/schemas/` — exported Room schemas v1–v3 (committed for future migrations)
 - `app/src/main/res/` — manifest resources, adaptive icon, theme, backup rules
 - `gradle/libs.versions.toml` — all dependency and plugin versions
-- Remaining v0.1 work: Settings polish (student name/roll, remember-me toggle, clear cache, version), signed release APK, and classmate distribution
+- v0.1 implementation is complete; remaining work is distribution only (share the signed release APK with classmates; keep the local signing keystore for future updates)
 
 ## Build / Run / Test
 
@@ -145,7 +157,13 @@ Local toolchain used during development:
 ```bash
 export JAVA_HOME=/usr/lib/jvm/java-21-openjdk
 export ANDROID_HOME="$HOME/Android/Sdk"
-./gradlew assembleDebug
-./gradlew test
-./gradlew lintDebug
+./gradlew testDebugUnitTest assembleDebug lintDebug
+./gradlew assembleRelease
 ```
+
+Release signing (local only, never commit):
+- `keystore.properties` at repo root (`storeFile=keystore/aums-blink-release.jks`, `storePassword`, `keyAlias`, `keyPassword`)
+- `keystore/aums-blink-release.jks` (PKCS12, RSA 4096)
+- Both match `.gitignore` (`keystore.properties`, `*.jks`). Back up the keystore and passwords safely; every future update for installed classmates must be signed with the same key.
+- Without `keystore.properties`, `app/build.gradle.kts` still configures `release` (R8 + resource shrinking) but leaves it unsigned. With the local file, `assembleRelease` produces the signed `app/build/outputs/apk/release/app-release.apk` (currently ~1.7 MB). Verify with `"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk`.
+- Release builds enable R8 minification and resource shrinking; debug builds use the default debug key. Debug and release installs cannot replace each other, so uninstall one before installing the other.

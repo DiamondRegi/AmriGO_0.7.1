@@ -1,6 +1,8 @@
 package dev.aums.blink.data.attendance
 
+import dev.aums.blink.data.profile.StudentProfile
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 
 /**
@@ -107,7 +109,61 @@ object AttendanceParser {
             courses = courses,
             overallPercentage = weightedOverallPercentage(courses),
             fetchedAt = fetchedAt,
+            studentProfile = parseStudentProfile(document),
         )
+    }
+
+    /**
+     * Reads the student identity header (`Roll No:`, `Name:`, `Academic
+     * Program & Branch:`) from the attendance summary page. The portal wraps
+     * this row in layout tables and separates each label and value into
+     * sibling cells, so only leaf rows with normalized labels are used.
+     */
+    fun parseStudentProfile(html: String): StudentProfile? =
+        parseStudentProfile(Jsoup.parse(html))
+
+    private fun parseStudentProfile(document: Document): StudentProfile? {
+        for (row in document.select("tr")) {
+            if (row.selectFirst("table") != null) continue
+            val cells = cellsOf(row)
+            if (cells.size < 2) continue
+
+            var rollNumber: String? = null
+            var name: String? = null
+            var programBranch: String? = null
+            var index = 0
+            while (index < cells.size) {
+                val label = cells[index].trimEnd(':').trim().lowercase()
+                val value = cells.getOrNull(index + 1)?.takeIf { it.isNotBlank() }
+                when {
+                    label.startsWith("roll no") && value != null -> {
+                        rollNumber = value
+                        index += 2
+                    }
+
+                    label == "name" && value != null -> {
+                        name = value
+                        index += 2
+                    }
+
+                    label.startsWith("academic program") && value != null -> {
+                        programBranch = value
+                        index += 2
+                    }
+
+                    else -> index += 1
+                }
+            }
+
+            if (!name.isNullOrBlank() && !rollNumber.isNullOrBlank()) {
+                return StudentProfile(
+                    name = name,
+                    rollNumber = rollNumber,
+                    programBranch = programBranch.orEmpty(),
+                )
+            }
+        }
+        return null
     }
 
     private data class Columns(

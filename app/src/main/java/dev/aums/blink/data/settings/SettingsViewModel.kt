@@ -1,0 +1,152 @@
+package dev.aums.blink.data.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import dev.aums.blink.data.auth.AuthRepository
+import dev.aums.blink.data.auth.LoginResult
+import dev.aums.blink.data.profile.StudentProfile
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+data class SettingsUiState(
+    val profile: StudentProfile? = null,
+    val autoLoginEnabled: Boolean? = null,
+    val isUpdatingAutoLogin: Boolean = false,
+    val autoLoginError: String? = null,
+    val isClearingCache: Boolean = false,
+    val cacheCleared: Boolean = false,
+)
+
+/**
+ * Settings state holder: profile read from the cached portal header, auto-login
+ * toggle backed by encrypted credentials, and the local-cache clear action.
+ */
+class SettingsViewModel(
+    private val authRepository: AuthRepository,
+    profileFlow: Flow<StudentProfile?>,
+    private val onClearCache: suspend () -> Unit,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(SettingsUiState())
+    val state: StateFlow<SettingsUiState> = _state.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val enabled = runCatching { authRepository.autoLoginEnabled() }.getOrDefault(false)
+            _state.update { it.copy(autoLoginEnabled = enabled) }
+        }
+        viewModelScope.launch {
+            profileFlow.collect { profile ->
+                _state.update { it.copy(profile = profile) }
+            }
+        }
+    }
+
+    fun disableAutoLogin() {
+        if (_state.value.isUpdatingAutoLogin) return
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    isUpdatingAutoLogin = true,
+                    autoLoginError = null,
+                    cacheCleared = false,
+                )
+            }
+            val changed = runCatching { authRepository.disableAutoLogin() }.isSuccess
+            _state.update {
+                it.copy(
+                    isUpdatingAutoLogin = false,
+                    autoLoginEnabled = if (changed) false else it.autoLoginEnabled,
+                    autoLoginError = if (changed) null else {
+                        "Couldn't update auto-login. Try again."
+                    },
+                )
+            }
+        }
+    }
+
+    fun enableAutoLogin(password: String) {
+        if (_state.value.isUpdatingAutoLogin) return
+        if (password.isEmpty()) {
+            _state.update {
+                it.copy(autoLoginError = "Enter your AUMS password to turn on auto-login.")
+            }
+            return
+        }
+        viewModelScope.launch {
+            _state.update {
+                it.copy(isUpdatingAutoLogin = true, autoLoginError = null)
+            }
+            val result = runCatching { authRepository.enableAutoLogin(password) }
+                .getOrElse { LoginResult.UNKNOWN }
+            _state.update {
+                when (result) {
+                    LoginResult.SUCCESS -> it.copy(
+                        isUpdatingAutoLogin = false,
+                        autoLoginEnabled = true,
+                        autoLoginError = null,
+                    )
+
+                    LoginResult.INVALID_CREDENTIALS -> it.copy(
+                        isUpdatingAutoLogin = false,
+                        autoLoginError = "That password didn't match. Auto-login is still off.",
+                    )
+
+                    LoginResult.NETWORK_ERROR -> it.copy(
+                        isUpdatingAutoLogin = false,
+                        autoLoginError = "Couldn't reach AUMS. Check your connection and try again.",
+                    )
+
+                    LoginResult.SESSION_CONFLICT -> it.copy(
+                        isUpdatingAutoLogin = false,
+                        autoLoginError = "AUMS reported another active session. Try signing in again.",
+                    )
+
+                    LoginResult.PORTAL_CHANGED,
+                    LoginResult.UNKNOWN,
+                    -> it.copy(
+                        isUpdatingAutoLogin = false,
+                        autoLoginError = "AUMS didn't respond as expected. Try again.",
+                    )
+                }
+            }
+        }
+    }
+
+    fun clearAutoLoginError() {
+        _state.update { it.copy(autoLoginError = null) }
+    }
+
+    fun clearCache() {
+        if (_state.value.isClearingCache) return
+        viewModelScope.launch {
+            _state.update { it.copy(isClearingCache = true, cacheCleared = false) }
+            val cleared = runCatching { onClearCache() }.isSuccess
+            _state.update {
+                it.copy(
+                    isClearingCache = false,
+                    cacheCleared = cleared,
+                )
+            }
+        }
+    }
+
+    class Factory(
+        private val authRepository: AuthRepository,
+        private val profileFlow: Flow<StudentProfile?>,
+        private val onClearCache: suspend () -> Unit,
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            if (modelClass.isAssignableFrom(SettingsViewModel::class.java)) {
+                return SettingsViewModel(authRepository, profileFlow, onClearCache) as T
+            }
+            throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+        }
+    }
+}

@@ -254,6 +254,59 @@ class AttendanceParserTest {
     }
 
     @Test
+    fun parseReport_readsStudentProfileFromSummaryHeader() {
+        val html = """
+            <html><body>
+            <table>
+              <tr><td>Comprehensive Attendance Report</td></tr>
+              <tr><td>
+                <table>
+                  <tr>
+                    <td>Roll&nbsp;No:</td>
+                    <td>AM.SC.U4AIE00001</td>
+                    <td>Name:</td>
+                    <td>Sample Student</td>
+                    <td>Academic&nbsp;Program&nbsp;&amp;&nbsp;Branch:</td>
+                    <td>B.Tech2026
+                      AIE</td>
+                  </tr>
+                  <tr><td>
+                    <table>
+                      <tr>
+                        <td>Course Code</td><td>Course Name</td><td>Type</td>
+                        <td>Academic Period</td><td>Exam Type</td>
+                        <td>No of Classes</td><td>Class Attended</td><td>%</td>
+                      </tr>
+                      <tr>
+                        <td>22ADM101</td><td>Foundations of Indian Heritage</td>
+                        <td>Theory</td><td>2026-2027</td><td>Regular</td>
+                        <td>10</td><td>9.0</td><td>90.0</td>
+                      </tr>
+                    </table>
+                  </td></tr>
+                </table>
+              </td></tr>
+            </table>
+            </body></html>
+        """.trimIndent()
+
+        val report = AttendanceParser.parseReport(html, "590", "Semester 1", 7L)
+        assertNotNull(report)
+        val profile = report!!.studentProfile
+        assertNotNull(profile)
+        assertEquals("Sample Student", profile!!.name)
+        assertEquals("AM.SC.U4AIE00001", profile.rollNumber)
+        assertEquals("B.Tech2026 AIE", profile.programBranch)
+        assertEquals(1, report.courses.size)
+    }
+
+    @Test
+    fun parseStudentProfile_returnsNullWhenHeaderIsMissing() {
+        assertNull(AttendanceParser.parseStudentProfile(summaryHtml))
+        assertNull(AttendanceParser.parseStudentProfile("<html><body></body></html>"))
+    }
+
+    @Test
     fun parseReport_extractsCoursesSkipsTotalsAndComputesWeightedOverall() {
         val report = AttendanceParser.parseReport(
             html = summaryHtml,

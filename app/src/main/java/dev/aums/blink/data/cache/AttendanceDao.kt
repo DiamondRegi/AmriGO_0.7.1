@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 abstract class AttendanceDao {
@@ -75,6 +76,24 @@ abstract class AttendanceDao {
     @Query("SELECT * FROM attendance_reports WHERE account_key = :accountKey")
     abstract suspend fun getReportHeaders(accountKey: String): List<CachedAttendanceReportEntity>
 
+    @Query(
+        "SELECT * FROM student_profiles " +
+            "WHERE account_key = :accountKey LIMIT 1",
+    )
+    abstract suspend fun getStudentProfile(accountKey: String): CachedStudentProfileEntity?
+
+    @Query(
+        "SELECT * FROM student_profiles " +
+            "WHERE account_key = :accountKey LIMIT 1",
+    )
+    abstract fun observeStudentProfile(accountKey: String): Flow<CachedStudentProfileEntity?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun insertStudentProfile(profile: CachedStudentProfileEntity)
+
+    @Query("DELETE FROM student_profiles")
+    abstract suspend fun clearStudentProfiles()
+
     @Query("DELETE FROM attendance_semester_options")
     abstract suspend fun clearSemesterOptions()
 
@@ -89,5 +108,6 @@ abstract class AttendanceDao {
         clearCourses()
         clearReports()
         clearSemesterOptions()
+        clearStudentProfiles()
     }
 }
