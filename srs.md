@@ -75,7 +75,7 @@ The app works around the slowness of the legacy portal by:
 - User can select a semester.
 - App shows the semester mark report returned by the portal: exam components (e.g. Assignment, Class test I, Midterm evaluation) crossed with registered courses.
 - Numeric marks are shown per course; blank cells and `NP` (Not Published) are handled clearly.
-- Course cards do not show a blank “waiting for marks” count; course detail rows open the Compare view for the selected exam.
+- Course cards do not show a blank “waiting for marks” count. Score tiles open Compare; course-detail exam rows are read-only (no tap action, no compare icon).
 - Compare shows the selected exam across courses, with the exam chooser in a single horizontally scrollable row.
 - Handles semesters with no data (empty state, no crash).
 

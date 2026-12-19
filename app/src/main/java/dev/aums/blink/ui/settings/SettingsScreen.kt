@@ -81,8 +81,11 @@ fun SettingsScreen(
     onEnableAutoLogin: (String) -> Unit,
     onClearAutoLoginError: () -> Unit,
     onClearCache: () -> Unit,
+    onPhotoNeeded: () -> Unit,
 ) {
     var showEnableDialog by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { onPhotoNeeded() }
 
     LaunchedEffect(state.autoLoginEnabled) {
         if (state.autoLoginEnabled == true) showEnableDialog = false
@@ -188,12 +191,20 @@ private fun AccountCard(
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Filled.Person,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(24.dp),
-                    )
+                    if (state.isPhotoLoading) {
+                        CircularProgressIndicator(
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(14.dp))

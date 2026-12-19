@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 data class SettingsUiState(
     val profile: StudentProfile? = null,
     val photo: ByteArray? = null,
+    val isPhotoLoading: Boolean = false,
     val autoLoginEnabled: Boolean? = null,
     val isUpdatingAutoLogin: Boolean = false,
     val autoLoginError: String? = null,
@@ -38,6 +39,8 @@ class SettingsViewModel(
     private val _state = MutableStateFlow(SettingsUiState())
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
 
+    private var photoRefreshRunning = false
+
     init {
         viewModelScope.launch {
             val enabled = runCatching { authRepository.autoLoginEnabled() }.getOrDefault(false)
@@ -54,9 +57,26 @@ class SettingsViewModel(
             }
         }
         // Cache-first: the flow above shows any saved photo immediately, then
-        // this one background refresh brings it up to date.
+        // this background refresh brings it up to date.
+        refreshPhotoInBackground()
+    }
+
+    /**
+     * Called when Settings is opened. If the startup refresh failed (or never
+     * produced a photo), try once more so the avatar is not stuck on the icon.
+     */
+    fun ensurePhoto() {
+        if (_state.value.photo == null) refreshPhotoInBackground()
+    }
+
+    private fun refreshPhotoInBackground() {
+        if (photoRefreshRunning) return
+        photoRefreshRunning = true
         viewModelScope.launch {
+            _state.update { it.copy(isPhotoLoading = true) }
             runCatching { refreshPhoto() }
+            _state.update { it.copy(isPhotoLoading = false) }
+            photoRefreshRunning = false
         }
     }
 

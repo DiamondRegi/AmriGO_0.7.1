@@ -183,6 +183,7 @@ class MainActivity : ComponentActivity() {
                                         onClearAutoLoginError =
                                             settingsViewModel::clearAutoLoginError,
                                         onClearCache = settingsViewModel::clearCache,
+                                        onPhotoNeeded = settingsViewModel::ensurePhoto,
                                     )
                                 },
                             )

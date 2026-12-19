@@ -92,9 +92,9 @@ import java.util.Locale
  *
  *  - All courses   a card per course, reported marks as tiles you can tap to
  *                  compare, and a compact note of what is still missing.
+ *                  Detail rows are read-only; only the score tiles open Compare.
  *  - Course detail every exam of one course in portal order: reported first,
- *                  then a separate waiting-for-marks block. Every exam row
- *                  opens Compare for that exam across all courses.
+ *                  then a separate waiting-for-marks block.
  *  - Compare       one exam across every course; the exam chooser is one
  *                  horizontally scrollable row of chips.
  *
@@ -537,11 +537,7 @@ private fun ReportScaffold(
                     )
                 }
                 item(key = "reported-panel") {
-                    ExamPanel(
-                        entries = reported,
-                        courseCode = code,
-                        onOpenExam = openCompareAt,
-                    )
+                    ExamPanel(entries = reported, courseCode = code)
                 }
             }
 
@@ -553,11 +549,7 @@ private fun ReportScaffold(
                     )
                 }
                 item(key = "waiting-panel") {
-                    ExamPanel(
-                        entries = waiting,
-                        courseCode = code,
-                        onOpenExam = openCompareAt,
-                    )
+                    ExamPanel(entries = waiting, courseCode = code)
                 }
             }
 
@@ -1003,8 +995,6 @@ private fun ScoreTile(
                     style = scoreStyle(),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                Spacer(Modifier.width(8.dp))
-                CompareGlyph()
             }
         } else {
             Column(
@@ -1019,15 +1009,11 @@ private fun ScoreTile(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = entry.cell.display,
-                        style = scoreStyle(),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    CompareGlyph()
-                }
+                Text(
+                    text = entry.cell.display,
+                    style = scoreStyle(),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
     }
@@ -1110,7 +1096,6 @@ private fun DetailsAction(
 private fun ExamPanel(
     entries: List<CourseEntry>,
     courseCode: String,
-    onOpenExam: (Int) -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1127,11 +1112,7 @@ private fun ExamPanel(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                     )
                 }
-                ExamRow(
-                    entry = entry,
-                    courseCode = courseCode,
-                    onClick = { onOpenExam(entry.componentIndex) },
-                )
+                ExamRow(entry = entry, courseCode = courseCode)
             }
         }
     }
@@ -1141,7 +1122,6 @@ private fun ExamPanel(
 private fun ExamRow(
     entry: CourseEntry,
     courseCode: String,
-    onClick: () -> Unit,
 ) {
     val examName = entry.examName()
     val description = markDescription(
@@ -1154,14 +1134,8 @@ private fun ExamRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(
-                role = Role.Button,
-                onClickLabel = "Compare across courses",
-                onClick = onClick,
-            )
-            .semantics { contentDescription = description }
-            .padding(vertical = 10.dp),
+            .padding(vertical = 10.dp)
+            .clearAndSetSemantics { contentDescription = description },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1170,9 +1144,7 @@ private fun ExamRow(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(10.dp))
-        CompareGlyph()
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(12.dp))
         MarkValue(cell = entry.cell)
     }
 }
@@ -1404,17 +1376,6 @@ private fun NotPublishedBadge() {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-}
-
-/** Marks a tile as a doorway into the comparison; shape, not colour alone. */
-@Composable
-private fun CompareGlyph() {
-    Icon(
-        imageVector = Icons.AutoMirrored.Filled.List,
-        contentDescription = null,
-        tint = MaterialTheme.colorScheme.tertiary,
-        modifier = Modifier.size(16.dp),
-    )
 }
 
 @Composable

@@ -42,6 +42,7 @@ class StudentPhotoApi(
             ).await().use { response ->
                 val html = response.body?.string().orEmpty()
                 val finalUrl = response.request.url
+                val parsed = StudentPhotoParser.parse(html)
                 when {
                     CasLoginParser.hasSessionConflict(html) -> HomeOutcome.Failure(
                         StudentPhotoResult.SessionConflict,
@@ -52,7 +53,7 @@ class StudentPhotoApi(
 
                     !response.isSuccessful -> HomeOutcome.Failure(StudentPhotoResult.Failure)
 
-                    else -> when (val page = StudentPhotoParser.parse(html)) {
+                    else -> when (val page = parsed) {
                         is StudentPhotoPage.Available -> HomeOutcome.Success(page.personId)
                         StudentPhotoPage.NoPhoto -> HomeOutcome.Failure(StudentPhotoResult.NoPhoto)
                         StudentPhotoPage.Unavailable ->
