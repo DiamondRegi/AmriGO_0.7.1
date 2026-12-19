@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 
 data class SettingsUiState(
     val profile: StudentProfile? = null,
+    val photo: ByteArray? = null,
     val autoLoginEnabled: Boolean? = null,
     val isUpdatingAutoLogin: Boolean = false,
     val autoLoginError: String? = null,
@@ -29,6 +30,8 @@ data class SettingsUiState(
 class SettingsViewModel(
     private val authRepository: AuthRepository,
     profileFlow: Flow<StudentProfile?>,
+    photoFlow: Flow<ByteArray?>,
+    private val refreshPhoto: suspend () -> Unit,
     private val onClearCache: suspend () -> Unit,
 ) : ViewModel() {
 
@@ -44,6 +47,16 @@ class SettingsViewModel(
             profileFlow.collect { profile ->
                 _state.update { it.copy(profile = profile) }
             }
+        }
+        viewModelScope.launch {
+            photoFlow.collect { photo ->
+                _state.update { it.copy(photo = photo) }
+            }
+        }
+        // Cache-first: the flow above shows any saved photo immediately, then
+        // this one background refresh brings it up to date.
+        viewModelScope.launch {
+            runCatching { refreshPhoto() }
         }
     }
 
@@ -139,12 +152,20 @@ class SettingsViewModel(
     class Factory(
         private val authRepository: AuthRepository,
         private val profileFlow: Flow<StudentProfile?>,
+        private val photoFlow: Flow<ByteArray?>,
+        private val refreshPhoto: suspend () -> Unit,
         private val onClearCache: suspend () -> Unit,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(SettingsViewModel::class.java)) {
-                return SettingsViewModel(authRepository, profileFlow, onClearCache) as T
+                return SettingsViewModel(
+                    authRepository = authRepository,
+                    profileFlow = profileFlow,
+                    photoFlow = photoFlow,
+                    refreshPhoto = refreshPhoto,
+                    onClearCache = onClearCache,
+                ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

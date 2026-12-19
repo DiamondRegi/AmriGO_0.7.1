@@ -14,7 +14,7 @@ A fast, native Android app for the Amrita AUMS portal, built for students.
 - Course Resources: folder browsing, file download/preview (PPT, PDF, etc.)
 - Course Assignments: details, attachments, text/file submission, two-tap draft then final submit
 - Local caching so cached data appears instantly, including Sites data
-- Settings with portal student name/roll, auto-login toggle, clear cache, logout, version, and unofficial notice
+- Settings with portal student name/roll, profile photo, auto-login toggle, clear cache, logout, version, and unofficial notice
 - Signed release APK for classmate distribution
 
 **Not in v0.2:**
@@ -47,12 +47,12 @@ Rules:
 - **Sites session:** after CAS login, Sites calls `GET /portal/login` (redirects to `/portal`, sets `SAKAI2SESSIONID`) before portal operations so the portal/Sakai session is valid across renewals; all Sites calls reuse `AuthRepository.currentHttpClient()` and the shared encrypted cookie jar.
 - **Sites caching & files:** Sites data is cached in Room (sites, tools, resource directories/entries, assignment lists/details/attachments) per account. Downloaded/previewed files are stored under app cache `sites_files/` and opened read-only through `FileProvider` (`${applicationId}.files`). Clear cache and logout remove Sites Room tables and `sites_files/`; downloaded/previewed files are never committed or shared across accounts.
 - **Assignment submission semantics:** First **Submit** tap saves a draft (`option=save`), uploading pending files first via Sakai `doAttachUpload` and applying any saved attachments hidden with the Remove button; once armed, **Final Submit** opens an in-app confirmation dialog, then renders the confirmation page (`option=confirm`) and POSTs the confirmation form with `option=post` to finalize. Never perform live final-submit testing without explicit user intent; `SitesApi.commit` does not auto-retry mutations to avoid duplicate uploads/submissions.
-- Only call the endpoints needed. Never load the full portal home page or menus.
+- Only call the endpoints needed. Navigation menus are never rendered; the portal home page is fetched once per sign-in only to read the per-person token for the profile photo.
 - Isolate all portal URLs, form actions, and HTML parsing in one API/data layer so portal changes are easy to fix.
 - **Cache scoping:** Room cache is keyed by normalized username (`trim().lowercase()`). Logout clears the Room database tables, encrypted credentials/cookies, `sites_files/`, and the signed-in ViewModels (`SessionViewModelStore`); Settings > Clear cache clears the Room cache and `sites_files/` and refreshes attendance, marks, and Sites.
 - **Semester selectors:** Attendance shows only semesters with published attendance (`course_count > 0`). Marks shows portal options through one semester after the latest published one (or the first option when none are published), using cached `componentCount`; empty next semesters can be selected and show “No marks published for this semester”. Never hardcode semester IDs or counts.
 - **Session expiry:** Data APIs ask `AuthRepository.currentHttpClient()` on every call. One transparent `renewSession()` attempt handles expired sessions; explicit `reportSessionConflict()` signs out with the conflict message.
-- **Settings profile:** The student name, roll number, and program/branch are parsed from the attendance summary page header and cached per account so Settings works offline. The stored password is never displayed or prefilled; enabling auto-login re-verifies the password with a fresh portal login before saving.
+- **Settings profile:** The student name, roll number, and program/branch are parsed from the attendance summary page header and cached per account so Settings works offline. The profile photo is fetched separately from the portal dashboard's `viewStudentPhoto()` script token and the `FileUploadServlet` photo action, then cached per account in Room (`student_photos`) and shown in the Settings account avatar with a person-icon fallback. Failed photo refreshes keep the cached photo; a portal “no photo” answer clears it. The stored password is never displayed or prefilled; enabling auto-login re-verifies the password with a fresh portal login before saving.
 
 ## Security rules (must follow)
 
@@ -113,6 +113,9 @@ Rules:
   - Draft save: `option=save` (`doSave_submission`). Attachment removal: each row in `#attachmentspanel` carries Sakai's Remove call `ASN.doStudentViewSubmissionAction('addSubmissionForm', 'removeAttachment', '<id>', ...)`; `SitesParser` extracts `<id>` into `SiteAttachment.removeId`. Tapping Remove in the app stages the removal locally and hides the file from the current draft (matching the portal's in-page session behavior); the replacement file is chosen normally, then the next draft **Submit** uploads pending files (`doAttachUpload`), POSTs `option=removeAttachment` with `currentAttachment=<id>` for each hidden file, and POSTs `option=save` with the updated form and current draft text to persist the change before reloading the detail (failing loudly if any hidden id is still present). If the draft would end up with zero attachments where Sakai requires at least one (`youmust1`/`youmust2`), the app reports that the last attachment can't be removed rather than claiming success. UI shows a delete button on saved draft files (from live detail only) and an X on pending files before the draft is saved. Confirmation: once a draft is saved and the app is armed, tapping **Final Submit** opens an in-app confirmation dialog; accepting renders the Sakai confirmation page (`option=confirm`, `.sak-banner-warn`) and POSTs its confirmation `#addSubmissionForm` (non-multipart, fields include `assignmentId`, `option=cancel`, `sakai_csrf_token`, `post`/`revise`) with `option=post` (never live-tested against real assignments).
   - Error banners `.sak-banner-error` / `.alertMessage` are surfaced, while known placeholder/modal banners (`Error removing image`, `Error uploading image`, modal cancel confirmations) are ignored.
   - App cache files: downloaded/previewed resources and attachments are stored by `SiteFileStore` under `cacheDir/sites_files/` and opened with `FileProvider` authority `${packageName}.files` (`res/xml/file_paths.xml`). File picker: `OpenDocument()` capped at 25 MB per file and 5 files per submission.
+- **Student photo:**
+  - Portal home (`/aums/Jsp/Core_Common/index.jsp?task=off`) embeds `<img id="viewphoto" name="studimage">` and a `viewStudentPhoto()` script with `var myVar = "<per-person token>"` and `var photoVar = "Y"` (or another value when no photo exists).
+  - Photo URL: `/aums/FileUploadServlet?action=UMS-SRMHR_SHOW_PERSON_PHOTO&personId=<token>`; returns the raw image (`image/Jpeg`, ~500 KB) for the authenticated session. `StudentPhotoParser` reads the token/flag from the page; `StudentPhotoApi` fetches the home page then the image; `StudentPhotoRepository` caches bytes per account in Room.
 
 ## Do / Don't
 
@@ -150,18 +153,18 @@ Format:
 ## Project layout
 
 - `app/src/main/java/dev/aums/blink/MainActivity.kt` — entry point, Compose root, and session-scoped ViewModel store wiring
-- `app/src/main/java/dev/aums/blink/BlinkApplication.kt` — owns the app-wide DB, auth repository, caches, and shared attendance/marks API/repository factories
+- `app/src/main/java/dev/aums/blink/BlinkApplication.kt` — owns the app-wide DB, auth repository, caches, and shared attendance/photo/marks/sites API/repository factories
 - `app/src/main/java/dev/aums/blink/ui/` — Compose theme, auth gate, login screen, attendance/marks/settings screens, app shell, and `SessionViewModelStore`
 - `app/src/main/java/dev/aums/blink/data/auth/` — CAS endpoints, login HTML parser, auth client, repository, ViewModel
 - `app/src/main/java/dev/aums/blink/data/secure/` — Android Keystore encryption, saved credentials, encrypted cookie jar
 - `app/src/main/java/dev/aums/blink/data/attendance/` — attendance endpoints, HTML parser, OkHttp API, cache-first repository, ViewModel
 - `app/src/main/java/dev/aums/blink/data/marks/` — marks endpoints, matrix HTML parser, OkHttp API, cache-first repository, ViewModel
-- `app/src/main/java/dev/aums/blink/data/profile/` — cached `StudentProfile` model used by Settings
-- `app/src/main/java/dev/aums/blink/data/settings/` — `SettingsViewModel` for profile, auto-login toggle, and clear-cache actions
+- `app/src/main/java/dev/aums/blink/data/profile/` — cached `StudentProfile` model, `StudentPhotoParser`/`StudentPhotoApi`/`StudentPhotoRepository` for the Settings photo
+- `app/src/main/java/dev/aums/blink/data/settings/` — `SettingsViewModel` for profile/photo, auto-login toggle, and clear-cache actions
 - `app/src/main/java/dev/aums/blink/data/sites/` — Sites models, endpoints, parsers, OkHttp API, cache-first repository, ViewModel, and `SiteFileStore`
 - `app/src/main/java/dev/aums/blink/ui/sites/` — native Compose Sites tab, resources browser, assignment details/submission flow
-- `app/src/main/java/dev/aums/blink/data/cache/` — Room database (v4), attendance/marks/profile/sites entities and DAOs, cache mapping, migrations
-- `app/schemas/` — exported Room schemas v1–v4 (committed for future migrations)
+- `app/src/main/java/dev/aums/blink/data/cache/` — Room database (v5), attendance/marks/profile/photo/sites entities and DAOs, cache mapping, migrations
+- `app/schemas/` — exported Room schemas v1–v5 (committed for future migrations)
 - `app/src/main/res/` — manifest resources, adaptive icon, theme, backup rules, FileProvider `xml/file_paths.xml`
 - `gradle/libs.versions.toml` — all dependency and plugin versions
 - v0.1 and v0.2 (Sites) implementation are complete; remaining work is device install verification and distribution (share the signed release APK with classmates; keep the local signing keystore for future updates)
@@ -187,4 +190,4 @@ Release signing (local only, never commit):
 - Both match `.gitignore` (`keystore.properties`, `*.jks`). Back up the keystore and passwords safely; every future update for installed classmates must be signed with the same key.
 - Without `keystore.properties`, `app/build.gradle.kts` still configures `release` (R8 + resource shrinking) but leaves it unsigned. With the local file, `assembleRelease` produces the signed `app/build/outputs/apk/release/app-release.apk` (currently ~1.7 MB). Verify with `"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk`.
 - Release builds enable R8 minification and resource shrinking; debug builds use the default debug key. Debug and release installs cannot replace each other, so uninstall one before installing the other.
-- Current version: `versionCode = 9`, `versionName = "0.2.7"`; signed release APK is ~1.8 MB. Unit tests: 53 (`testDebugUnitTest`). Lint passes with 0 errors and only pre-existing non-blocking warnings.
+- Current version: `versionCode = 10`, `versionName = "0.2.8"`; signed release APK is ~1.8 MB. Unit tests: 57 (`testDebugUnitTest`). Lint passes with 0 errors and only non-blocking warnings.

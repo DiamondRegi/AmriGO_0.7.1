@@ -56,3 +56,13 @@ data class CachedStudentProfileEntity(
     @ColumnInfo(name = "program_branch") val programBranch: String,
     @ColumnInfo(name = "fetched_at") val fetchedAt: Long,
 )
+
+@Entity(
+    tableName = "student_photos",
+    primaryKeys = ["account_key"],
+)
+data class CachedStudentPhotoEntity(
+    @ColumnInfo(name = "account_key") val accountKey: String,
+    @ColumnInfo(name = "photo") val photo: ByteArray,
+    @ColumnInfo(name = "fetched_at") val fetchedAt: Long,
+)

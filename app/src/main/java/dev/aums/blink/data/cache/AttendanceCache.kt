@@ -71,6 +71,26 @@ class AttendanceCache(private val dao: AttendanceDao) {
     fun observeStudentProfile(accountKey: String): Flow<StudentProfile?> =
         dao.observeStudentProfile(accountKey).map { entity -> entity?.toModel() }
 
+    suspend fun getStudentPhoto(accountKey: String): ByteArray? =
+        dao.getStudentPhoto(accountKey)
+
+    fun observeStudentPhoto(accountKey: String): Flow<ByteArray?> =
+        dao.observeStudentPhoto(accountKey)
+
+    suspend fun saveStudentPhoto(accountKey: String, bytes: ByteArray) {
+        dao.insertStudentPhoto(
+            CachedStudentPhotoEntity(
+                accountKey = accountKey,
+                photo = bytes,
+                fetchedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun deleteStudentPhoto(accountKey: String) {
+        dao.deleteStudentPhoto(accountKey)
+    }
+
     suspend fun saveReport(accountKey: String, report: AttendanceReport) {
         report.studentProfile?.let { profile ->
             dao.insertStudentProfile(

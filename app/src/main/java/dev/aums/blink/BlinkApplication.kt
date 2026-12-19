@@ -10,6 +10,8 @@ import dev.aums.blink.data.cache.MarksCache
 import dev.aums.blink.data.cache.SitesCache
 import dev.aums.blink.data.marks.MarksApi
 import dev.aums.blink.data.marks.MarksRepository
+import dev.aums.blink.data.profile.StudentPhotoApi
+import dev.aums.blink.data.profile.StudentPhotoRepository
 import dev.aums.blink.data.profile.StudentProfile
 import dev.aums.blink.data.sites.SiteFileStore
 import dev.aums.blink.data.sites.SitesApi
@@ -63,8 +65,16 @@ class BlinkApplication : Application() {
     fun observeStudentProfile(username: String): Flow<StudentProfile?> =
         attendanceCache.observeStudentProfile(username.trim().lowercase())
 
+    /** Cached student photo bytes for Settings, updated by photo refreshes. */
+    fun observeStudentPhoto(username: String): Flow<ByteArray?> =
+        attendanceCache.observeStudentPhoto(username.trim().lowercase())
+
     private val attendanceApi: AttendanceApi by lazy {
         AttendanceApi(httpClientProvider = { authRepository.currentHttpClient() })
+    }
+
+    private val studentPhotoApi: StudentPhotoApi by lazy {
+        StudentPhotoApi(httpClientProvider = { authRepository.currentHttpClient() })
     }
 
     private val marksApi: MarksApi by lazy {
@@ -94,6 +104,16 @@ class BlinkApplication : Application() {
             accountKey = username.trim().lowercase(),
             api = marksApi,
             cache = marksCache,
+            renewSession = authRepository::renewSession,
+            reportSessionConflict = authRepository::reportSessionConflict,
+        )
+
+    /** One profile photo repository per signed-in account, cache-scoped. */
+    fun studentPhotoRepository(username: String): StudentPhotoRepository =
+        StudentPhotoRepository(
+            accountKey = username.trim().lowercase(),
+            api = studentPhotoApi,
+            cache = attendanceCache,
             renewSession = authRepository::renewSession,
             reportSessionConflict = authRepository::reportSessionConflict,
         )

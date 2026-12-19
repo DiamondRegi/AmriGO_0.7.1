@@ -94,6 +94,27 @@ abstract class AttendanceDao {
     @Query("DELETE FROM student_profiles")
     abstract suspend fun clearStudentProfiles()
 
+    @Query(
+        "SELECT photo FROM student_photos " +
+            "WHERE account_key = :accountKey LIMIT 1",
+    )
+    abstract suspend fun getStudentPhoto(accountKey: String): ByteArray?
+
+    @Query(
+        "SELECT photo FROM student_photos " +
+            "WHERE account_key = :accountKey LIMIT 1",
+    )
+    abstract fun observeStudentPhoto(accountKey: String): Flow<ByteArray?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun insertStudentPhoto(photo: CachedStudentPhotoEntity)
+
+    @Query("DELETE FROM student_photos WHERE account_key = :accountKey")
+    abstract suspend fun deleteStudentPhoto(accountKey: String)
+
+    @Query("DELETE FROM student_photos")
+    abstract suspend fun clearStudentPhotos()
+
     @Query("DELETE FROM attendance_semester_options")
     abstract suspend fun clearSemesterOptions()
 
@@ -109,5 +130,6 @@ abstract class AttendanceDao {
         clearReports()
         clearSemesterOptions()
         clearStudentProfiles()
+        clearStudentPhotos()
     }
 }

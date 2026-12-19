@@ -18,6 +18,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedMarksComponentEntity::class,
         CachedMarksValueEntity::class,
         CachedStudentProfileEntity::class,
+        CachedStudentPhotoEntity::class,
         CachedSiteEntity::class,
         CachedSiteToolsEntity::class,
         CachedResourceDirectoryEntity::class,
@@ -27,7 +28,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedAssignmentDetailEntity::class,
         CachedAssignmentAttachmentEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class BlinkDatabase : RoomDatabase() {
@@ -218,13 +219,34 @@ abstract class BlinkDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the per-account student profile photo cache. Existing profile
+         * and portal data are untouched; the photo is replaced on refresh.
+         */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `student_photos` (" +
+                        "`account_key` TEXT NOT NULL, " +
+                        "`photo` BLOB NOT NULL, " +
+                        "`fetched_at` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`account_key`))",
+                )
+            }
+        }
+
         fun create(context: Context): BlinkDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 BlinkDatabase::class.java,
                 NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(
+                    MIGRATION_1_2,
+                    MIGRATION_2_3,
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                )
                 .build()
     }
 }

@@ -130,14 +130,18 @@ class MainActivity : ComponentActivity() {
                             }
 
                             val settingsFactory = remember(username) {
+                                val photoRepository = app.studentPhotoRepository(username)
                                 SettingsViewModel.Factory(
                                     authRepository = app.authRepository,
                                     profileFlow = app.observeStudentProfile(username),
+                                    photoFlow = app.observeStudentPhoto(username),
+                                    refreshPhoto = photoRepository::refresh,
                                     onClearCache = {
                                         app.clearCaches()
                                         attendanceViewModel.refresh()
                                         marksViewModel.refresh()
                                         sitesViewModel.onCacheCleared()
+                                        photoRepository.refresh()
                                     },
                                 )
                             }

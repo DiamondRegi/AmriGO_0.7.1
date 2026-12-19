@@ -27,7 +27,7 @@ The app works around the slowness of the legacy portal by:
 - Sites section (fourth bottom tab) grouped by academic term and course site
 - Course Resources: browse folders and download/open PPT, PDF, and other course files
 - Course Assignments: view assignment details and attachments, upload submission files, save drafts, and submit assignments
-- Local cache for offline/fast display, including sites, resources, assignments, and attachments
+- Local cache for offline/fast display, including sites, resources, assignments, attachments, and profile photo
 - Manual refresh (pull to refresh)
 - Distribution to classmates as a signed release APK
 
@@ -78,13 +78,14 @@ The app works around the slowness of the legacy portal by:
 - Handles semesters with no data (empty state, no crash).
 
 ### FR-5 Local cache
-- Attendance, marks, and Sites data are cached per user account and semester/site.
+- Attendance, marks, Sites, and profile photo data are cached per user account and semester/site.
 - Cached data is shown immediately on app open / screen switch, then refreshed in background.
 - Cache is not shared between different logged-in accounts.
 - Cache is cleared on logout.
 
 ### FR-6 Settings
 - Show logged-in student name and roll number (from portal).
+- Show the student profile photo fetched from the AUMS portal and cached per account, with a fallback icon when unavailable.
 - Toggle auto-login / remember me.
 - Clear cache (includes downloaded/previewed site files).
 - Log out.
