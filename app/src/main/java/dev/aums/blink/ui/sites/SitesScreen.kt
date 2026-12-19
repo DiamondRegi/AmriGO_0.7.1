@@ -435,16 +435,8 @@ private fun SiteCard(site: CourseSite, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                site.courseCode?.let { code ->
-                    Text(
-                        text = code,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.tertiary,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                }
                 Text(
-                    text = site.title,
+                    text = site.displayTitle,
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -609,13 +601,13 @@ private fun SiteHeader(
                 .padding(top = 8.dp),
         ) {
             Text(
-                text = site.courseCode ?: "COURSE SITE",
+                text = "COURSE SITE",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.tertiary,
             )
             Spacer(Modifier.height(3.dp))
             Text(
-                text = site.title,
+                text = site.displayTitle,
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() },

@@ -59,8 +59,10 @@ class SitesParserTest {
         assertEquals(listOf("65835", "65197"), odd.map { it.id })
         assertEquals("B.Tech..2026.R.AIE.2.26AIE111", odd[0].title)
         assertEquals("26AIE111", odd[0].courseCode)
+        assertEquals("26AIE111", odd[0].displayTitle)
         assertEquals("2026-2027 Odd Semester", odd[0].termTitle)
         assertNull(odd[1].courseCode)
+        assertEquals("Institutional Survey", odd[1].displayTitle)
     }
 
     @Test

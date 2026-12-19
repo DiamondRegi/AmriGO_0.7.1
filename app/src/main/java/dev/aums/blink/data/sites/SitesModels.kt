@@ -7,7 +7,11 @@ data class CourseSite(
     val termTitle: String,
     val resourcesToolUrl: String? = null,
     val assignmentsToolUrl: String? = null,
-)
+) {
+    /** Title for display: course-code sites hide the program/branch prefix. */
+    val displayTitle: String
+        get() = courseCode ?: title
+}
 
 data class SiteTerm(
     val title: String,
