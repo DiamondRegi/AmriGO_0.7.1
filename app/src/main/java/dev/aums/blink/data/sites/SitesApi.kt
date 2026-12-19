@@ -192,6 +192,7 @@ class SitesApi(
         detailUrl: String,
         attachmentId: String,
         text: String,
+        files: List<SiteUploadFile> = emptyList(),
     ): SitesApiResult<AssignmentDetail> = withContext(Dispatchers.IO) {
         when (val portal = ensurePortal()) {
             is HttpOutcome.Success -> Unit
@@ -212,17 +213,68 @@ class SitesApi(
                 loaded.message,
             )
         }
-        val form = initialDetail.submissionForm
+        var currentForm = initialDetail.submissionForm
             ?: return@withContext SitesApiResult.Failure(
                 SitesError.ACTION_REJECTED,
                 "This attachment can't be removed right now.",
             )
 
+        // Upload any replacement files the student already picked so a draft
+        // that must keep at least one attachment can still swap out its last
+        // file in a single action.
+        for (file in files) {
+            val uploadOutcome = postMultipart(
+                form = currentForm,
+                option = "cancel",
+                text = null,
+                textareaName = currentForm.textareaName,
+                includeText = false,
+                extraQuery = mapOf(
+                    "sakai_action" to "doAttachUpload",
+                    "panel" to "Main",
+                ),
+                file = file,
+            )
+            when (uploadOutcome) {
+                HttpOutcome.SessionExpired -> return@withContext SitesApiResult.Failure(
+                    SitesError.SESSION_EXPIRED,
+                    "Your session expired during upload. Refresh and try again.",
+                )
+
+                HttpOutcome.SessionConflict -> return@withContext SitesApiResult.SessionConflict
+                is HttpOutcome.Failure -> return@withContext SitesApiResult.Failure(
+                    uploadOutcome.error,
+                    uploadOutcome.message,
+                )
+
+                is HttpOutcome.Success -> {
+                    val uploadErrors = SitesParser.parseActionErrors(uploadOutcome.html)
+                    if (uploadErrors.isNotEmpty()) {
+                        return@withContext SitesApiResult.Failure(
+                            SitesError.ACTION_REJECTED,
+                            uploadErrors.joinToString("\n"),
+                        )
+                    }
+                    val updatedForm = SitesParser.parseSubmissionForm(
+                        html = uploadOutcome.html,
+                        baseUrl = uploadOutcome.finalUrl.toString(),
+                    )
+                    if (updatedForm == null || updatedForm.isConfirmation) {
+                        return@withContext SitesApiResult.Failure(
+                            SitesError.PORTAL_CHANGED,
+                            "The portal didn't accept the attached file.",
+                        )
+                    }
+                    currentForm = updatedForm
+                }
+            }
+        }
+
         val outcome = postMultipart(
-            form = form,
+            form = currentForm,
             option = "removeAttachment",
             text = null,
-            textareaName = form.textareaName,
+            textareaName = currentForm.textareaName,
             includeText = false,
             extraQuery = emptyMap(),
             file = null,
@@ -252,7 +304,7 @@ class SitesApi(
         val workingForm = SitesParser.parseSubmissionForm(
             html = removeHtml.html,
             baseUrl = removeHtml.finalUrl.toString(),
-        ) ?: form
+        ) ?: currentForm
         val removedDetail = SitesParser.parseAssignmentDetail(
             html = removeHtml.html,
             baseUrl = removeHtml.finalUrl.toString(),
@@ -286,7 +338,8 @@ class SitesApi(
                 is HttpOutcome.Success -> {
                     val saveErrors = SitesParser.parseActionErrors(saveOutcome.html)
                     if (saveErrors.isNotEmpty()) {
-                        val remaining = initialDetail.submissionAttachments.size - 1
+                        val remaining = removedDetail?.submissionAttachments?.size
+                            ?: (initialDetail.submissionAttachments.size - 1 + files.size)
                         val message = if (
                             remaining <= 0 &&
                             saveErrors.any { it.contains("at least one", ignoreCase = true) }

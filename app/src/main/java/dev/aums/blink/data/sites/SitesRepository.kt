@@ -117,8 +117,9 @@ class SitesRepository(
         detailUrl: String,
         attachmentId: String,
         text: String,
+        files: List<SiteUploadFile> = emptyList(),
     ): SitesSyncResult<AssignmentDetail> {
-        val result = runPortalCall { api.removeAttachment(detailUrl, attachmentId, text) }
+        val result = runPortalCall { api.removeAttachment(detailUrl, attachmentId, text, files) }
         if (result is SitesSyncResult.Success) {
             cache.saveAssignmentDetail(accountKey, result.value)
         }
