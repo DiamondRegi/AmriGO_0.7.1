@@ -116,8 +116,9 @@ class SitesRepository(
     suspend fun removeAttachment(
         detailUrl: String,
         attachmentId: String,
+        text: String,
     ): SitesSyncResult<AssignmentDetail> {
-        val result = runPortalCall { api.removeAttachment(detailUrl, attachmentId) }
+        val result = runPortalCall { api.removeAttachment(detailUrl, attachmentId, text) }
         if (result is SitesSyncResult.Success) {
             cache.saveAssignmentDetail(accountKey, result.value)
         }

@@ -862,6 +862,7 @@ class SitesViewModel(
         val attachmentId = attachment.removeId?.takeIf { it.isNotBlank() } ?: return
         val siteId = state.selectedSite?.id ?: return
         if (state.isSubmitting || state.isRemovingAttachmentId != null) return
+        val text = state.draftText
         val tools = state.siteTools
         removeJob?.cancel()
         _state.update {
@@ -874,7 +875,7 @@ class SitesViewModel(
         }
         removeJob = viewModelScope.launch {
             try {
-                val result = repository.removeAttachment(detailUrl, attachmentId)
+                val result = repository.removeAttachment(detailUrl, attachmentId, text)
                 if (_state.value.selectedAssignmentUrl != detailUrl) return@launch
                 when (result) {
                     is SitesSyncResult.Success -> {
