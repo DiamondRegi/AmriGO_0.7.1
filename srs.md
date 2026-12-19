@@ -1,15 +1,15 @@
 # Software Requirements Specification (SRS)
 
-## AUMSAPP_REMAKE — v0.1
+## AUMSAPP_REMAKE — v0.2
 
-**Date:** 2026-12-16
-**Status:** Draft for v0.1
+**Date:** 2026-12-18
+**Status:** Draft for v0.2
 
 ---
 
 ## 1. Purpose
 
-Build a fast native Android app for the Amrita AUMS portal so students can check their attendance and marks much faster than the slow WebView-based portal/app.
+Build a fast native Android app for the Amrita AUMS portal so students can check their attendance and marks and use course sites (resources and assignments) much faster than the slow WebView-based portal/app.
 
 The app works around the slowness of the legacy portal by:
 - Calling the portal endpoints directly instead of loading the full web portal in a WebView
@@ -18,19 +18,21 @@ The app works around the slowness of the legacy portal by:
 
 ## 2. Scope
 
-### In scope for v0.1
+### In scope for v0.2
 - Android only
 - Login with student AUMS credentials
 - Secure encrypted auto-login
 - Attendance summary grouped by semester and course
 - Marks view grouped by semester
-- Local cache for offline/fast display
+- Sites section (fourth bottom tab) grouped by academic term and course site
+- Course Resources: browse folders and download/open PPT, PDF, and other course files
+- Course Assignments: view assignment details and attachments, upload submission files, save drafts, and submit assignments
+- Local cache for offline/fast display, including sites, resources, assignments, and attachments
 - Manual refresh (pull to refresh)
-- Distribution to classmates as a signed APK
+- Distribution to classmates as a signed release APK
 
-### Out of scope for v0.1
+### Out of scope for v0.2
 - iOS
-- Sakai / course materials / lab downloads
 - Notifications
 - Backend/proxy server
 - Fee details, timetable, profile editing, etc.
@@ -76,7 +78,7 @@ The app works around the slowness of the legacy portal by:
 - Handles semesters with no data (empty state, no crash).
 
 ### FR-5 Local cache
-- Attendance and marks are cached per user account and semester.
+- Attendance, marks, and Sites data are cached per user account and semester/site.
 - Cached data is shown immediately on app open / screen switch, then refreshed in background.
 - Cache is not shared between different logged-in accounts.
 - Cache is cleared on logout.
@@ -84,9 +86,18 @@ The app works around the slowness of the legacy portal by:
 ### FR-6 Settings
 - Show logged-in student name and roll number (from portal).
 - Toggle auto-login / remember me.
-- Clear cache.
+- Clear cache (includes downloaded/previewed site files).
 - Log out.
 - Show app version and "unofficial app" notice.
+
+### FR-7 Sites
+- Fourth bottom tab **Sites** shows course sites grouped by academic term; the follower-only Home/workspace entry and the `OTHER` term are hidden.
+- Each site opens a course page with a pinned **Resources** / **Assignments** switcher always available (does not wait for tool discovery); **Resources** begins loading immediately in parallel with tool discovery.
+- **Resources** lists folders and files from the site content directory; folders can be opened and files can be downloaded and opened in a viewer on tap.
+- **Assignments** lists assignments with status, open date, and due date; each opens a detail page with summary, instructions, additional resources, uploaded submission attachments, and any text submission area.
+- Assignment submission supports choosing upload files (up to 5 files, 25 MB each), previewing/removing them, saving a draft on the first **Submit** tap, and confirming final submission on the second **Submit** tap.
+- Portal error/confirmation banners are surfaced clearly, and cached data is shown immediately then refreshed.
+- Sites data is isolated per account, cached locally, and cleared on logout or clear cache.
 
 ## 5. Non-Functional Requirements
 
@@ -143,9 +154,20 @@ The app works around the slowness of the legacy portal by:
 - Semester change action: `UMS-EVAL_STUDMARKVIEW_SELSEM_SCREEN`, POST to the same URL with `Page_refIndex_hidden=1`, `htmlPageTopContainer_action=UMS-EVAL_STUDMARKVIEW_SELSEM_SCREEN`, `htmlPageTopContainer_selectStep=<semesterId>`, `htmlPageTopContainer_status=`, `htmlPageTopContainer_notify=I`; follow redirects.
 - Semester IDs observed: `590` = semester 1, `591` = semester 2 (only registered semesters appear; `0` = Select).
 - Response is a mark report table: header row `Exam Name | Academic Period | Exam Type | <course code>...`; following rows are exam components with values per course that may be numeric, blank, or `NP` (Not Published). A semester with no data returns no mark rows.
-- A separate View Grades page (`/aums/Jsp/StudentGrade/StudentPerformanceWithSurvey.jsp?action=UMS-EVAL_STUDPERFORMSURVEY_INIT_SCREEN&isMenu=true`) exists but is outside v0.1 scope.
+- A separate View Grades page (`/aums/Jsp/StudentGrade/StudentPerformanceWithSurvey.jsp?action=UMS-EVAL_STUDPERFORMSURVEY_INIT_SCREEN&isMenu=true`) exists but is outside current scope.
 
-### 6.4 Dependencies
+### 6.4 Sites (Sakai) endpoints
+- After CAS login, `GET /portal/login` establishes the portal/Sakai session and redirects to `/portal`.
+- Sites page: `GET /portal` (or the portal sites page) parsed by `.fav-sites-term` blocks containing `h3.favorites-term-header` and `.favoriteSiteList .fav-sites-entry` links (`title` attribute and `/portal/site/{siteId}`).
+- Site tools: `GET /portal/site/{siteId}`; tool menu anchors `#toolMenu a.Mrphs-toolsNav__menuitem--link` provide the `Resources` and `Assignments` tool URLs (`/portal/site/{siteId}/tool/{uuid}`). Sakai omits the current tool from the menu; the inline `menuMessage` script (`pageTitle`/`pageLink`) recovers it when the portal redirects to the last opened tool.
+- Resources listing: `GET /access/content/group/{siteId}/` directory index (`.directoryIndex ul li a[href]`); folders are navigable and files are downloadable from the resolved URL. Root resources load immediately without waiting for the site tool lookup.
+- Assignments list: `GET` the Assignments tool URL with `sakai_action=doView_student` (resets Sakai's remembered detail view to the list; a bare tool URL can return a previously opened assignment); table rows contain Attachments, Assignment Title, Status, Open Date, Due Date; draft details use `assignmentReference=/assignment/a/...&sakai_action=doView_submission`, submitted details use `submissionId=/assignment/s/...&sakai_action=doView_grade`.
+- Assignment detail: `GET` the assignment detail URL (redirects through CAS to `/portal/site/{siteId}/tool/{uuid}?panel=Main`); parse `.itemSummary` (HTML rows or `table.itemSummary`), instructions, `Additional resources for assignment`, `#attachmentspanel`/`Submitted Attachments`, optional `Assignment.view_submission_text`, and `#addSubmissionForm` hidden fields and `sakai_csrf_token`.
+- Submission (Sakai dispatch): first **Submit** saves a draft via multipart POST with `option=save` after uploading pending files (`sakai_action=doAttachUpload`, file part `upload`, hidden fields); second **Submit** renders the confirmation page (`option=confirm`, `.sak-banner-warn`) and POSTs the confirmation form with `option=post`. `sakai_action=doAttachUpload` uploads without final submission.
+- Error banners `.sak-banner-error` / `.alertMessage` are surfaced; known placeholder/modal banners are ignored.
+- Files downloaded for preview/open are cached under the app cache `sites_files/` directory and shared read-only via `FileProvider`.
+
+### 6.5 Dependencies
 - Network: HTTPS to `aumsam.amrita.edu`
 - Device: Android phone with internet access
 
@@ -174,7 +196,7 @@ The app works around the slowness of the legacy portal by:
 | Legal/ToS concerns for campus distribution | App may be asked to stop | Personal/classmate distribution, neutral branding, no server, no official claims |
 | Slow portal server | Refresh still slow | Cache-first UI; parallel requests; clear loading indicators |
 
-## 10. Acceptance Criteria for v0.1
+## 10. Acceptance Criteria for v0.2
 
 - User can log in with valid AUMS credentials and see their name/roll number.
 - Wrong credentials show a clear error.
@@ -184,11 +206,15 @@ The app works around the slowness of the legacy portal by:
 - Cached attendance/marks appear quickly after reopening the app without network.
 - Turning off network shows cached data with an offline/error hint.
 - Logout clears credentials, cookies, and cached data.
+- Sites shows course sites grouped by term and hides Home/OTHER.
+- Resources lists and opens downloadable course files.
+- Assignments list, detail, draft save, two-step Submit confirmation, and upload flow work through the portal endpoints.
+- Sites cache is account-scoped and cleared on logout/clear cache.
 - Signed release APK installs and runs on a normal Android phone.
 
-## 11. Future Roadmap (not v0.1)
+## 11. Future Roadmap (not v0.2)
 
-- v0.2: Timetable, fee details, Sakai course/lab downloads
+- Later: Timetable, fee details
 - Later: Notifications when attendance drops or new lab sheet appears
 - Later: iOS (if needed) / Kotlin Multiplatform shared core
 - Later: Optional opt-in sync backend without storing passwords (design carefully)

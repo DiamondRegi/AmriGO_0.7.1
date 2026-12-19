@@ -35,13 +35,47 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+/** Small custom book icon for Sites; material-icons-core has no book glyph. */
+private val SitesBookIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "SitesBook",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(18f, 2f)
+            horizontalLineTo(6f)
+            curveTo(4.9f, 2f, 4f, 2.9f, 4f, 4f)
+            verticalLineToRelative(16f)
+            curveTo(4f, 21.1f, 4.9f, 22f, 6f, 22f)
+            horizontalLineTo(18f)
+            curveTo(19.1f, 22f, 20f, 21.1f, 20f, 20f)
+            verticalLineTo(4f)
+            curveTo(20f, 2.9f, 19.1f, 2f, 18f, 2f)
+            close()
+            moveTo(6f, 4f)
+            horizontalLineTo(11f)
+            verticalLineTo(12f)
+            lineTo(8.5f, 10.5f)
+            lineTo(6f, 12f)
+            verticalLineTo(4f)
+            close()
+        }
+    }.build()
+}
+
 /**
- * The three destinations of the app, in bottom-bar order.
- * Icons come from material-icons-core only.
+ * The four destinations of the app, in bottom-bar order.
+ * Icons come from material-icons-core plus the custom book for Sites.
  */
 enum class BlinkTab(
     val label: String,
@@ -49,15 +83,16 @@ enum class BlinkTab(
 ) {
     Attendance(label = "Attendance", icon = Icons.Filled.CheckCircle),
     Marks(label = "Marks", icon = Icons.AutoMirrored.Filled.List),
+    Sites(label = "Sites", icon = SitesBookIcon),
     Settings(label = "Settings", icon = Icons.Filled.Settings),
 }
 
 /**
- * Signed-in shell: top bar, three-tab bottom bar, and the destination screens.
+ * Signed-in shell: top bar, four-tab bottom bar, and the destination screens.
  *
- * Auth gating lives above this in the root composable. Attendance, marks, and
- * settings are injected as content lambdas so their state holders can live
- * above the shell and survive tab switches.
+ * Auth gating lives above this in the root composable. Attendance, marks,
+ * sites, and settings are injected as content lambdas so their state holders
+ * can live above the shell and survive tab switches.
  *
  * Tab state is local and saveable — no navigation library yet, so a rotation
  * or process restore lands the student back on the tab they were on.
@@ -66,6 +101,7 @@ enum class BlinkTab(
 fun BlinkApp(
     attendanceContent: @Composable () -> Unit,
     marksContent: @Composable () -> Unit,
+    sitesContent: @Composable () -> Unit,
     settingsContent: @Composable () -> Unit,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(BlinkTab.Attendance) }
@@ -89,6 +125,7 @@ fun BlinkApp(
             when (selectedTab) {
                 BlinkTab.Attendance -> attendanceContent()
                 BlinkTab.Marks -> marksContent()
+                BlinkTab.Sites -> sitesContent()
                 BlinkTab.Settings -> settingsContent()
             }
         }

@@ -6,16 +6,19 @@ This file tells any coding agent how to work on this project. Read it before cha
 
 A fast, native Android app for the Amrita AUMS portal, built for students.
 
-**v0.1 scope:**
+**v0.2 scope:**
 - Secure login with encrypted auto-login
 - Attendance summary by semester (published semesters only)
 - Marks by semester (published semesters plus the next upcoming one)
-- Local caching so cached data appears instantly
+- Sites tab (fourth bottom tab) grouped by academic term and course site
+- Course Resources: folder browsing, file download/preview (PPT, PDF, etc.)
+- Course Assignments: details, attachments, text/file submission, two-tap draft then final submit
+- Local caching so cached data appears instantly, including Sites data
 - Settings with portal student name/roll, auto-login toggle, clear cache, logout, version, and unofficial notice
 - Signed release APK for classmate distribution
 
-**Not in v0.1:**
-- Sakai course pages, lab downloads, notifications, iOS, backend server
+**Not in v0.2:**
+- Notifications, iOS, backend server, timetable, fee details
 
 ## Stack
 
@@ -40,10 +43,13 @@ Room local cache  ←  Repository  ←  OkHttp API layer → AUMS portal
 Rules:
 - **Cache-first, refresh-after:** show cached data immediately, then refresh in background.
 - **No WebView.** Call portal endpoints directly and render native UI.
-- Fetch attendance and marks in **parallel**.
+- Fetch attendance and marks in **parallel**. Sites loads lazily when the Sites tab is first opened.
+- **Sites session:** after CAS login, Sites calls `GET /portal/login` (redirects to `/portal`, sets `SAKAI2SESSIONID`) before portal operations so the portal/Sakai session is valid across renewals; all Sites calls reuse `AuthRepository.currentHttpClient()` and the shared encrypted cookie jar.
+- **Sites caching & files:** Sites data is cached in Room (sites, tools, resource directories/entries, assignment lists/details/attachments) per account. Downloaded/previewed files are stored under app cache `sites_files/` and opened read-only through `FileProvider` (`${applicationId}.files`). Clear cache and logout remove Sites Room tables and `sites_files/`; downloaded/previewed files are never committed or shared across accounts.
+- **Assignment submission semantics:** First **Submit** tap saves a draft (`option=save`), uploading pending files first via Sakai `doAttachUpload`; second **Submit** tap renders the confirmation page (`option=confirm`) and POSTs the confirmation form with `option=post` to finalize. Never perform live final-submit testing without explicit user intent; `SitesApi.commit` does not auto-retry mutations to avoid duplicate uploads/submissions.
 - Only call the endpoints needed. Never load the full portal home page or menus.
 - Isolate all portal URLs, form actions, and HTML parsing in one API/data layer so portal changes are easy to fix.
-- **Cache scoping:** Room cache is keyed by normalized username (`trim().lowercase()`). Logout clears the Room database tables, encrypted credentials/cookies, and the signed-in ViewModels (`SessionViewModelStore`); Settings > Clear cache clears only the Room cache and refreshes both tabs.
+- **Cache scoping:** Room cache is keyed by normalized username (`trim().lowercase()`). Logout clears the Room database tables, encrypted credentials/cookies, `sites_files/`, and the signed-in ViewModels (`SessionViewModelStore`); Settings > Clear cache clears the Room cache and `sites_files/` and refreshes attendance, marks, and Sites.
 - **Semester selectors:** Attendance shows only semesters with published attendance (`course_count > 0`). Marks shows portal options through one semester after the latest published one (or the first option when none are published), using cached `componentCount`; empty next semesters can be selected and show “No marks published for this semester”. Never hardcode semester IDs or counts.
 - **Session expiry:** Data APIs ask `AuthRepository.currentHttpClient()` on every call. One transparent `renewSession()` attempt handles expired sessions; explicit `reportSessionConflict()` signs out with the conflict message.
 - **Settings profile:** The student name, roll number, and program/branch are parsed from the attendance summary page header and cached per account so Settings works offline. The stored password is never displayed or prefilled; enabling auto-login re-verifies the password with a fresh portal login before saving.
@@ -93,8 +99,20 @@ Rules:
   - Mark report table: header row `Exam Name | Academic Period | Exam Type | <course code>...`; following rows are exam components (e.g. Assignment, Class test I, Midterm evaluation) with period, type (`Regular`), then one value per course. Cells may be empty, numeric (`10.0`), or `NP` (Not Published). A semester with no data returns the page/header with no mark rows and the `NP: Not Published` legend.
   - A single POST with `htmlPageTopContainer_action=UMS-EVAL_STUDMARKVIEW_SELSEM_SCREEN` works as a probe without the init GET; its result sets `componentCount` for selector visibility.
   - Semester visibility: compute from cached portal option order and `componentCount > 0`, e.g. Sem 1 published, Sem 2 & 3 not → show Sem 1 and Sem 2, hide Sem 3; nothing published → show only the first option. Attendance never uses this rule.
-  - Separate View Grades page exists at `/aums/Jsp/StudentGrade/StudentPerformanceWithSurvey.jsp?action=UMS-EVAL_STUDPERFORMSURVEY_INIT_SCREEN&isMenu=true`; not part of v0.1 unless scope changes.
-- **Sakai:** out of scope for v0.1.
+  - Separate View Grades page exists at `/aums/Jsp/StudentGrade/StudentPerformanceWithSurvey.jsp?action=UMS-EVAL_STUDPERFORMSURVEY_INIT_SCREEN&isMenu=true`; not part of current scope.
+- **Sites (Sakai):**
+  - After CAS login, `GET /portal/login` establishes the portal session and redirects to `/portal`.
+  - Sites list: `GET /portal` parsed as `.fav-sites-term` blocks containing `h3.favorites-term-header` and `ul.favoriteSiteList .fav-sites-entry`. Site links are `.fav-title a` (`title` attr and `/portal/site/{siteId}` href). Skip `Home`/`my-workspace` entries and the `OTHER` term. Course code is the last dot segment of the site title when available (e.g. `B.Tech..2026.R.AIE.2.26AIE111` → `26AIE111`); sites without one (e.g. Institutional Survey) are still listed.
+  - Site tools: `GET /portal/site/{siteId}`; anchors `#toolMenu a.Mrphs-toolsNav__menuitem--link` have exact labels `Resources` and `Assignments` (UUIDs are per-site). Sakai omits the currently active tool from the rendered menu; `parseTools` also reads the tool's inline `menuMessage` script (`pageTitle` / `pageLink`) to recover it (e.g. after the portal redirects to the last opened Assignments tool).
+  - Site detail UI pins the `Resources` / `Assignments` switcher at all times (both tabs stay reachable even before or without tool discovery) and starts the root Resources directory load in parallel with tool discovery instead of blocking on it.
+  - Resources: `GET /access/content/group/{siteId}/` directory index (`.directoryIndex ul li a[href]`); nested/folder markup (`data-url`, nested `ul`, `li.folder`) is supported and empty `<ul>` means no resources.
+  - Assignments list: `GET` the Assignments tool URL with `sakai_action=doView_student` to reset Sakai's server-side tool state to the list view (otherwise a previous assignment detail can be returned for the bare tool URL); the table has columns `Attachments | Assignment Title | Status | Open Date | Due Date`; empty state text is `There are currently no assignments at this location.`
+  - Assignment detail: follow the list link (`?assignmentReference=/assignment/a/...&sakai_action=doView_submission` for drafts/new, or `?submissionId=/assignment/s/...&sakai_action=doView_grade` for submitted); it redirects via `/sakai-login-tool/container` to `/portal/site/{siteId}/tool/{uuid}?panel=Main` and contains `#addSubmissionForm`. Detail markup: draft/not-started uses `.itemSummary .row` with `.itemSummaryHeader`/`.itemSummaryValue`; submitted uses `table.itemSummary` `th`/`td`; instructions may be under `h4` `Instructions`, `Assignment Text`, or `.instruction`; additional resources under `h4` `Additional resources for assignment` + `ul.attachList`; uploaded submission attachments in `#attachmentspanel` or under `h4` `Submitted Attachments`; optional textarea `Assignment.view_submission_text`.
+  - Submission form `#addSubmissionForm` (multipart): hidden fields include `eventSubmit_doRead_add_submission_form`, `option`, `currentAttachment`, `assignmentId`, `submissionFileCount`, `sakai_csrf_token`; file input `upload`; buttons `confirm`/`preview`/`save`/`cancel`/`attach`.
+  - Upload flow: multipart POST with `sakai_action=doAttachUpload&panel=Main`, hidden fields + `option=cancel`, file part `upload` (verified live; does not submit).
+  - Draft save: `option=save` (`doSave_submission`). Confirmation: `option=confirm` renders the confirmation page with `.sak-banner-warn` and a confirmation `#addSubmissionForm` (non-multipart) whose fields include `assignmentId`, `option=cancel`, `sakai_csrf_token` and `post`/`revise` buttons; final submission POSTs that form with `option=post` (never live-tested against real assignments).
+  - Error banners `.sak-banner-error` / `.alertMessage` are surfaced, while known placeholder/modal banners (`Error removing image`, `Error uploading image`, modal cancel confirmations) are ignored.
+  - App cache files: downloaded/previewed resources and attachments are stored by `SiteFileStore` under `cacheDir/sites_files/` and opened with `FileProvider` authority `${packageName}.files` (`res/xml/file_paths.xml`). File picker: `OpenDocument()` capped at 25 MB per file and 5 files per submission.
 
 ## Do / Don't
 
@@ -140,11 +158,13 @@ Format:
 - `app/src/main/java/dev/aums/blink/data/marks/` — marks endpoints, matrix HTML parser, OkHttp API, cache-first repository, ViewModel
 - `app/src/main/java/dev/aums/blink/data/profile/` — cached `StudentProfile` model used by Settings
 - `app/src/main/java/dev/aums/blink/data/settings/` — `SettingsViewModel` for profile, auto-login toggle, and clear-cache actions
-- `app/src/main/java/dev/aums/blink/data/cache/` — Room database (v3), attendance/marks/profile entities and DAOs, cache mapping, migrations
-- `app/schemas/` — exported Room schemas v1–v3 (committed for future migrations)
-- `app/src/main/res/` — manifest resources, adaptive icon, theme, backup rules
+- `app/src/main/java/dev/aums/blink/data/sites/` — Sites models, endpoints, parsers, OkHttp API, cache-first repository, ViewModel, and `SiteFileStore`
+- `app/src/main/java/dev/aums/blink/ui/sites/` — native Compose Sites tab, resources browser, assignment details/submission flow
+- `app/src/main/java/dev/aums/blink/data/cache/` — Room database (v4), attendance/marks/profile/sites entities and DAOs, cache mapping, migrations
+- `app/schemas/` — exported Room schemas v1–v4 (committed for future migrations)
+- `app/src/main/res/` — manifest resources, adaptive icon, theme, backup rules, FileProvider `xml/file_paths.xml`
 - `gradle/libs.versions.toml` — all dependency and plugin versions
-- v0.1 implementation is complete; remaining work is distribution only (share the signed release APK with classmates; keep the local signing keystore for future updates)
+- v0.1 and v0.2 (Sites) implementation are complete; remaining work is device install verification and distribution (share the signed release APK with classmates; keep the local signing keystore for future updates)
 
 ## Build / Run / Test
 
@@ -167,3 +187,4 @@ Release signing (local only, never commit):
 - Both match `.gitignore` (`keystore.properties`, `*.jks`). Back up the keystore and passwords safely; every future update for installed classmates must be signed with the same key.
 - Without `keystore.properties`, `app/build.gradle.kts` still configures `release` (R8 + resource shrinking) but leaves it unsigned. With the local file, `assembleRelease` produces the signed `app/build/outputs/apk/release/app-release.apk` (currently ~1.7 MB). Verify with `"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk`.
 - Release builds enable R8 minification and resource shrinking; debug builds use the default debug key. Debug and release installs cannot replace each other, so uninstall one before installing the other.
+- Current version: `versionCode = 2`, `versionName = "0.2.0"`; signed release APK is ~1.8 MB. Unit tests: 52 (`testDebugUnitTest`). Lint passes with 0 errors and only pre-existing non-blocking warnings.

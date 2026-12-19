@@ -7,9 +7,13 @@ import dev.aums.blink.data.auth.AuthRepository
 import dev.aums.blink.data.cache.AttendanceCache
 import dev.aums.blink.data.cache.BlinkDatabase
 import dev.aums.blink.data.cache.MarksCache
+import dev.aums.blink.data.cache.SitesCache
 import dev.aums.blink.data.marks.MarksApi
 import dev.aums.blink.data.marks.MarksRepository
 import dev.aums.blink.data.profile.StudentProfile
+import dev.aums.blink.data.sites.SiteFileStore
+import dev.aums.blink.data.sites.SitesApi
+import dev.aums.blink.data.sites.SitesRepository
 import dev.aums.blink.data.secure.KeystoreSecureStore
 import kotlinx.coroutines.flow.Flow
 
@@ -27,6 +31,15 @@ class BlinkApplication : Application() {
         MarksCache(database.marksDao())
     }
 
+    private val sitesCache: SitesCache by lazy {
+        SitesCache(database.sitesDao())
+    }
+
+    /** Downloaded/previewed site files live in app cache and are cleared with caches. */
+    val siteFileStore: SiteFileStore by lazy {
+        SiteFileStore(cacheDir)
+    }
+
     val authRepository: AuthRepository by lazy {
         AuthRepository(
             secureStore = KeystoreSecureStore(this),
@@ -42,6 +55,8 @@ class BlinkApplication : Application() {
     suspend fun clearCaches() {
         attendanceCache.clearAll()
         marksCache.clearAll()
+        sitesCache.clearAll()
+        siteFileStore.clearAll()
     }
 
     /** Cached student name/roll for Settings, updated by attendance syncs. */
@@ -54,6 +69,10 @@ class BlinkApplication : Application() {
 
     private val marksApi: MarksApi by lazy {
         MarksApi(httpClientProvider = { authRepository.currentHttpClient() })
+    }
+
+    private val sitesApi: SitesApi by lazy {
+        SitesApi(httpClientProvider = { authRepository.currentHttpClient() })
     }
 
     /**
@@ -75,6 +94,16 @@ class BlinkApplication : Application() {
             accountKey = username.trim().lowercase(),
             api = marksApi,
             cache = marksCache,
+            renewSession = authRepository::renewSession,
+            reportSessionConflict = authRepository::reportSessionConflict,
+        )
+
+    /** One Sites repository per signed-in account key, cache-scoped like marks. */
+    fun sitesRepository(username: String): SitesRepository =
+        SitesRepository(
+            accountKey = username.trim().lowercase(),
+            api = sitesApi,
+            cache = sitesCache,
             renewSession = authRepository::renewSession,
             reportSessionConflict = authRepository::reportSessionConflict,
         )

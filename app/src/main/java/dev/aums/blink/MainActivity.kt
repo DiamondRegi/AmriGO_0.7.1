@@ -18,12 +18,15 @@ import dev.aums.blink.data.auth.AuthState
 import dev.aums.blink.data.auth.AuthViewModel
 import dev.aums.blink.data.marks.MarksViewModel
 import dev.aums.blink.data.settings.SettingsViewModel
+import dev.aums.blink.data.sites.SitesViewModel
 import dev.aums.blink.ui.BlinkApp
 import dev.aums.blink.ui.BlinkRoot
 import dev.aums.blink.ui.SessionViewModelStore
 import dev.aums.blink.ui.attendance.AttendanceScreen
 import dev.aums.blink.ui.marks.MarksScreen
 import dev.aums.blink.ui.settings.SettingsScreen
+import dev.aums.blink.ui.sites.SitesActions
+import dev.aums.blink.ui.sites.SitesScreen
 import dev.aums.blink.ui.theme.BlinkTheme
 
 /**
@@ -87,6 +90,43 @@ class MainActivity : ComponentActivity() {
                             )
                             val marksState by marksViewModel.state.collectAsStateWithLifecycle()
 
+                            val sitesFactory = remember(username) {
+                                SitesViewModel.Factory(
+                                    repository = app.sitesRepository(username),
+                                    fileStore = app.siteFileStore,
+                                )
+                            }
+                            val sitesViewModel: SitesViewModel = viewModel(
+                                key = "sites:$username",
+                                factory = sitesFactory,
+                            )
+                            val sitesState by sitesViewModel.state.collectAsStateWithLifecycle()
+                            val sitesActions = remember(sitesViewModel) {
+                                SitesActions(
+                                    ensureLoaded = sitesViewModel::ensureLoaded,
+                                    refreshSites = sitesViewModel::refreshSites,
+                                    openSite = sitesViewModel::openSite,
+                                    closeSite = sitesViewModel::closeSite,
+                                    refreshSite = sitesViewModel::refreshSite,
+                                    selectSection = sitesViewModel::selectSection,
+                                    refreshSection = sitesViewModel::refreshSiteSection,
+                                    openFolder = sitesViewModel::openFolder,
+                                    navigateResourceUp = sitesViewModel::navigateResourceUp,
+                                    openAssignment = sitesViewModel::openAssignment,
+                                    closeAssignment = sitesViewModel::closeAssignment,
+                                    refreshAssignment = sitesViewModel::refreshAssignment,
+                                    updateDraftText = sitesViewModel::updateDraftText,
+                                    addPendingFile = sitesViewModel::addPendingFile,
+                                    removePendingFile = sitesViewModel::removePendingFile,
+                                    submitStep = sitesViewModel::submitStep,
+                                    openFile = sitesViewModel::openFile,
+                                    openPendingFile = sitesViewModel::openPendingFile,
+                                    onFileOpenHandled = sitesViewModel::onFileOpenHandled,
+                                    reportFileError = sitesViewModel::reportFileError,
+                                    dismissFileError = sitesViewModel::dismissFileError,
+                                )
+                            }
+
                             val settingsFactory = remember(username) {
                                 SettingsViewModel.Factory(
                                     authRepository = app.authRepository,
@@ -95,6 +135,7 @@ class MainActivity : ComponentActivity() {
                                         app.clearCaches()
                                         attendanceViewModel.refresh()
                                         marksViewModel.refresh()
+                                        sitesViewModel.onCacheCleared()
                                     },
                                 )
                             }
@@ -118,6 +159,12 @@ class MainActivity : ComponentActivity() {
                                         state = marksState,
                                         onSelectSemester = marksViewModel::selectSemester,
                                         onRefresh = marksViewModel::refresh,
+                                    )
+                                },
+                                sitesContent = {
+                                    SitesScreen(
+                                        state = sitesState,
+                                        actions = sitesActions,
                                     )
                                 },
                                 settingsContent = {

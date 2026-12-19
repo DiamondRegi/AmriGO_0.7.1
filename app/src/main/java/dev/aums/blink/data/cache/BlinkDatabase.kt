@@ -18,8 +18,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedMarksComponentEntity::class,
         CachedMarksValueEntity::class,
         CachedStudentProfileEntity::class,
+        CachedSiteEntity::class,
+        CachedSiteToolsEntity::class,
+        CachedResourceDirectoryEntity::class,
+        CachedResourceEntryEntity::class,
+        CachedAssignmentsMetaEntity::class,
+        CachedAssignmentSummaryEntity::class,
+        CachedAssignmentDetailEntity::class,
+        CachedAssignmentAttachmentEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = true,
 )
 abstract class BlinkDatabase : RoomDatabase() {
@@ -27,6 +35,8 @@ abstract class BlinkDatabase : RoomDatabase() {
     abstract fun attendanceDao(): AttendanceDao
 
     abstract fun marksDao(): MarksDao
+
+    abstract fun sitesDao(): SitesDao
 
     companion object {
         private const val NAME = "aums_blink.db"
@@ -106,13 +116,115 @@ abstract class BlinkDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the v0.2 Sites cache tables: course sites, tools, resource
+         * directories, assignment lists/details, and attachments. Attendance,
+         * marks, and profile tables are untouched.
+         */
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `sites` (" +
+                        "`account_key` TEXT NOT NULL, " +
+                        "`site_id` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`course_code` TEXT, " +
+                        "`term_title` TEXT NOT NULL, " +
+                        "`term_order` INTEGER NOT NULL, " +
+                        "`site_order` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`account_key`, `site_id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `site_tools` (" +
+                        "`account_key` TEXT NOT NULL, " +
+                        "`site_id` TEXT NOT NULL, " +
+                        "`resources_url` TEXT, " +
+                        "`assignments_url` TEXT, " +
+                        "`fetched_at` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`account_key`, `site_id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `site_resource_dirs` (" +
+                        "`account_key` TEXT NOT NULL, " +
+                        "`site_id` TEXT NOT NULL, " +
+                        "`directory_path` TEXT NOT NULL, " +
+                        "`url` TEXT NOT NULL, " +
+                        "`fetched_at` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`account_key`, `site_id`, `directory_path`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `site_resources` (" +
+                        "`account_key` TEXT NOT NULL, " +
+                        "`site_id` TEXT NOT NULL, " +
+                        "`directory_path` TEXT NOT NULL, " +
+                        "`position` INTEGER NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`url` TEXT NOT NULL, " +
+                        "`relative_path` TEXT NOT NULL, " +
+                        "`is_folder` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`account_key`, `site_id`, " +
+                        "`directory_path`, `position`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `site_assignments_meta` (" +
+                        "`account_key` TEXT NOT NULL, " +
+                        "`site_id` TEXT NOT NULL, " +
+                        "`fetched_at` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`account_key`, `site_id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `site_assignments` (" +
+                        "`account_key` TEXT NOT NULL, " +
+                        "`site_id` TEXT NOT NULL, " +
+                        "`position` INTEGER NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`status` TEXT NOT NULL, " +
+                        "`open_date` TEXT NOT NULL, " +
+                        "`due_date` TEXT NOT NULL, " +
+                        "`detail_url` TEXT NOT NULL, " +
+                        "PRIMARY KEY(`account_key`, `site_id`, `position`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `site_assignment_details` (" +
+                        "`account_key` TEXT NOT NULL, " +
+                        "`detail_url` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`status` TEXT NOT NULL, " +
+                        "`due_date` TEXT, " +
+                        "`submitted_date` TEXT, " +
+                        "`submitted_by` TEXT, " +
+                        "`resubmissions_allowed` TEXT, " +
+                        "`accept_resubmission_until` TEXT, " +
+                        "`grade_scale` TEXT, " +
+                        "`instructions` TEXT NOT NULL, " +
+                        "`submission_text` TEXT NOT NULL, " +
+                        "`allow_text_submission` INTEGER NOT NULL, " +
+                        "`can_submit` INTEGER NOT NULL, " +
+                        "`fetched_at` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`account_key`, `detail_url`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `site_assignment_attachments` (" +
+                        "`account_key` TEXT NOT NULL, " +
+                        "`detail_url` TEXT NOT NULL, " +
+                        "`kind` TEXT NOT NULL, " +
+                        "`position` INTEGER NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`url` TEXT NOT NULL, " +
+                        "`meta` TEXT, " +
+                        "PRIMARY KEY(`account_key`, `detail_url`, " +
+                        "`kind`, `position`))",
+                )
+            }
+        }
+
         fun create(context: Context): BlinkDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
                 BlinkDatabase::class.java,
                 NAME,
             )
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }
