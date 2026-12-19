@@ -51,6 +51,8 @@ data class SiteAttachment(
     val name: String,
     val url: String,
     val meta: String? = null,
+    /** Sakai attachment id when the page offers a Remove action for this file. */
+    val removeId: String? = null,
 )
 
 data class SubmissionForm(

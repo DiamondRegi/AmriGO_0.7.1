@@ -181,6 +181,87 @@ class SitesApi(
         mutateAssignment(detailUrl, text, files, finalize = true)
     }
 
+    /**
+     * Removes an attachment already saved on a draft submission. Mirrors
+     * Sakai's Remove link: posts the current `#addSubmissionForm` with
+     * `option=removeAttachment` and `currentAttachment` set to the file id.
+     */
+    suspend fun removeAttachment(
+        detailUrl: String,
+        attachmentId: String,
+    ): SitesApiResult<AssignmentDetail> = withContext(Dispatchers.IO) {
+        when (val portal = ensurePortal()) {
+            is HttpOutcome.Success -> Unit
+            HttpOutcome.SessionExpired -> return@withContext SitesApiResult.SessionExpired
+            HttpOutcome.SessionConflict -> return@withContext SitesApiResult.SessionConflict
+            is HttpOutcome.Failure -> return@withContext SitesApiResult.Failure(
+                portal.error,
+                portal.message,
+            )
+        }
+
+        val initialDetail = when (val loaded = loadDetail(detailUrl)) {
+            is DetailLoad.Loaded -> loaded.detail
+            DetailLoad.SessionExpired -> return@withContext SitesApiResult.SessionExpired
+            DetailLoad.SessionConflict -> return@withContext SitesApiResult.SessionConflict
+            is DetailLoad.Failed -> return@withContext SitesApiResult.Failure(
+                loaded.error,
+                loaded.message,
+            )
+        }
+        val form = initialDetail.submissionForm
+            ?: return@withContext SitesApiResult.Failure(
+                SitesError.ACTION_REJECTED,
+                "This attachment can't be removed right now.",
+            )
+
+        val outcome = postMultipart(
+            form = form,
+            option = "removeAttachment",
+            text = null,
+            textareaName = form.textareaName,
+            includeText = false,
+            extraQuery = emptyMap(),
+            file = null,
+            fieldOverrides = mapOf("currentAttachment" to attachmentId),
+        )
+        when (outcome) {
+            HttpOutcome.SessionExpired -> return@withContext SitesApiResult.Failure(
+                SitesError.SESSION_EXPIRED,
+                "Your session expired while removing the file. Refresh and try again.",
+            )
+
+            HttpOutcome.SessionConflict -> return@withContext SitesApiResult.SessionConflict
+            is HttpOutcome.Failure -> return@withContext SitesApiResult.Failure(
+                outcome.error,
+                outcome.message,
+            )
+
+            is HttpOutcome.Success -> {
+                val errors = SitesParser.parseActionErrors(outcome.html)
+                if (errors.isNotEmpty()) {
+                    return@withContext SitesApiResult.Failure(
+                        SitesError.ACTION_REJECTED,
+                        errors.joinToString("\n"),
+                    )
+                }
+                val refreshed = refreshAfterMutation(detailUrl)
+                val responseDetail = SitesParser.parseAssignmentDetail(
+                    html = outcome.html,
+                    baseUrl = outcome.finalUrl.toString(),
+                    sourceUrl = detailUrl,
+                )
+                SitesApiResult.Success(
+                    refreshed ?: responseDetail ?: initialDetail.copy(
+                        submissionAttachments = initialDetail.submissionAttachments.filterNot { attachment ->
+                            attachment.removeId == attachmentId
+                        },
+                    ),
+                )
+            }
+        }
+    }
+
     suspend fun download(url: String): SitesApiResult<SiteBinary> = withContext(Dispatchers.IO) {
         val requestUrl = url.toHttpUrlOrNull()
             ?: return@withContext SitesApiResult.Failure(SitesError.PORTAL_CHANGED)
@@ -530,6 +611,7 @@ class SitesApi(
         includeText: Boolean,
         extraQuery: Map<String, String>,
         file: SiteUploadFile?,
+        fieldOverrides: Map<String, String> = emptyMap(),
     ): HttpOutcome {
         val baseUrl = form.actionUrl.toHttpUrlOrNull()
             ?: return HttpOutcome.Failure(SitesError.PORTAL_CHANGED)
@@ -547,6 +629,7 @@ class SitesApi(
         val fields = linkedMapOf<String, String>().apply {
             putAll(form.fields)
             put("option", option)
+            putAll(fieldOverrides)
         }
         val bodyBuilder = MultipartBody.Builder().setType(MultipartBody.FORM)
         fields.forEach { (name, value) ->

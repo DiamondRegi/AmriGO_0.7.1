@@ -49,18 +49,43 @@ class SitesParserTest {
         val terms = SitesParser.parseSites(html)
         assertNotNull(terms)
         terms!!
-        assertEquals(listOf("2026-2027 Odd Semester", "2026-2027 Even Semester"), terms.map { it.title })
+        assertEquals(listOf("2026-2027 Even Semester", "2026-2027 Odd Semester"), terms.map { it.title })
 
-        val odd = terms[0].sites
+        val even = terms[0].sites
+        assertEquals("65024", even.single().id)
+        assertEquals("26AIE215", even.single().courseCode)
+
+        val odd = terms[1].sites
         assertEquals(listOf("65835", "65197"), odd.map { it.id })
         assertEquals("B.Tech..2026.R.AIE.2.26AIE111", odd[0].title)
         assertEquals("26AIE111", odd[0].courseCode)
         assertEquals("2026-2027 Odd Semester", odd[0].termTitle)
         assertNull(odd[1].courseCode)
+    }
 
-        val even = terms[1].sites
-        assertEquals("65024", even.single().id)
-        assertEquals("26AIE215", even.single().courseCode)
+    @Test
+    fun `SiteTermOrder puts newer years first and even before odd`() {
+        val ordered = SiteTermOrder.order(
+            listOf(
+                SiteTerm("2025-2026 Even Semester", emptyList()),
+                SiteTerm("2026-2027 Odd Semester", emptyList()),
+                SiteTerm("2025-2026 Odd Semester", emptyList()),
+                SiteTerm("2026-2027 Summer Semester", emptyList()),
+                SiteTerm("2026-2027 Even Semester", emptyList()),
+                SiteTerm("Unsynced Term", emptyList()),
+            ),
+        )
+        assertEquals(
+            listOf(
+                "2026-2027 Summer Semester",
+                "2026-2027 Even Semester",
+                "2026-2027 Odd Semester",
+                "2025-2026 Even Semester",
+                "2025-2026 Odd Semester",
+                "Unsynced Term",
+            ),
+            ordered.map { it.title },
+        )
     }
 
     @Test
@@ -333,7 +358,7 @@ class SitesParserTest {
                     <tr>
                       <td><a href="$base/access/content/attachment/65024/Assignments/u2/Draft.docx">Draft.docx</a></td>
                       <td><span class="textPanelFooter">(12 KB)</span></td>
-                      <td><a href="javascript:void(0)">Remove</a></td>
+                      <td><a href="javascript:void(0)" onclick="SPNR.insertSpinnerAfter( this, null, null ); ASN.doStudentViewSubmissionAction( 'addSubmissionForm', 'removeAttachment', 'attach-42', 'attachmentspanel' ); return false;">Remove</a></td>
                     </tr>
                   </table>
                 </div>
@@ -377,6 +402,7 @@ class SitesParserTest {
         assertEquals("Draft.docx", detail.submissionAttachments[0].name)
         assertEquals("12 KB", detail.submissionAttachments[0].meta)
         assertEquals("$base/access/content/attachment/65024/Assignments/u2/Draft.docx", detail.submissionAttachments[0].url)
+        assertEquals("attach-42", detail.submissionAttachments[0].removeId)
 
         assertEquals("My draft text", detail.submissionText)
         assertTrue(detail.allowTextSubmission)

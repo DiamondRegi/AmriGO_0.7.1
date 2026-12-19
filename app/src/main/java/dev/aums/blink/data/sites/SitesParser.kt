@@ -62,7 +62,7 @@ object SitesParser {
             }
             if (sites.isNotEmpty()) terms += SiteTerm(title = termTitle, sites = sites)
         }
-        return terms
+        return SiteTermOrder.order(terms)
     }
 
     fun parseTools(html: String, baseUrl: String): SiteToolLinks? {
@@ -413,19 +413,23 @@ object SitesParser {
             val attachments = mutableListOf<SiteAttachment>()
             if (rows.isNotEmpty()) {
                 for (row in rows) {
-                    val anchor = row.selectFirst("a[href]") ?: continue
+                    val anchor = row.select("a[href]").firstOrNull { candidate ->
+                        val href = candidate.attr("href").trim()
+                        href.isNotBlank() &&
+                            !href.startsWith("#") &&
+                            !href.startsWith("javascript:", ignoreCase = true)
+                    } ?: continue
                     val href = anchor.attr("href").trim()
-                    if (href.isBlank() ||
-                        href.startsWith("#") ||
-                        href.startsWith("javascript:", ignoreCase = true)
-                    ) {
-                        continue
-                    }
                     val name = normalize(anchor.text())
                     if (name.isBlank()) continue
                     val url = anchor.absUrl("href").ifBlank { href }
                     val meta = row.selectFirst(".textPanelFooter")?.let { cleanMeta(it.text()) }
-                    attachments += SiteAttachment(name = name, url = url, meta = meta)
+                    attachments += SiteAttachment(
+                        name = name,
+                        url = url,
+                        meta = meta,
+                        removeId = parseRemoveAttachmentId(row),
+                    )
                 }
             }
             if (attachments.isNotEmpty() || panel.selectFirst("ul.attachList") == null) {
@@ -435,6 +439,32 @@ object SitesParser {
 
         val body = document.selectFirst(".portletBody") ?: return emptyList()
         return attachmentsAfterHeading(body, baseUrl, "Submitted Attachments")
+    }
+
+    /**
+     * Sakai's submission attachments panel renders a per-file Remove control:
+     * `ASN.doStudentViewSubmissionAction('addSubmissionForm', 'removeAttachment', '<id>', ...)`.
+     * The id is what the form's `currentAttachment` must carry on removal.
+     */
+    private fun parseRemoveAttachmentId(row: Element): String? {
+        for (element in row.select("[onclick], a[href]")) {
+            val onclick = element.attr("onclick")
+            if (onclick.isNotBlank()) {
+                REMOVE_ATTACHMENT_CALL.find(onclick)?.groupValues?.getOrNull(1)
+                    ?.takeIf { id -> id.isNotBlank() }
+                    ?.let { id -> return id }
+            }
+            val href = element.attr("href")
+            if (href.isNotBlank() && href.contains("remove", ignoreCase = true)) {
+                val id = Regex("""attachmentId=([^&#'"]+)""")
+                    .find(href)
+                    ?.groupValues
+                    ?.getOrNull(1)
+                    ?.takeIf { value -> value.isNotBlank() }
+                if (id != null) return id
+            }
+        }
+        return null
     }
 
     private fun parseAttachmentList(list: Element, baseUrl: String): List<SiteAttachment> {
@@ -522,6 +552,8 @@ object SitesParser {
 
     private val SCRIPT_TITLE = Regex("""pageTitle\s*:\s*"([^"]+)"""")
     private val SCRIPT_LINK = Regex("""pageLink\s*:\s*"([^"]+)"""")
+    private val REMOVE_ATTACHMENT_CALL =
+        Regex("""removeAttachment['"]\s*,\s*['"]([^'"]+)['"]""")
 
     private fun normalize(raw: String): String =
         raw.replace('\u00A0', ' ')

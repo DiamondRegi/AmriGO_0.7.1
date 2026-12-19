@@ -113,6 +113,17 @@ class SitesRepository(
         return result
     }
 
+    suspend fun removeAttachment(
+        detailUrl: String,
+        attachmentId: String,
+    ): SitesSyncResult<AssignmentDetail> {
+        val result = runPortalCall { api.removeAttachment(detailUrl, attachmentId) }
+        if (result is SitesSyncResult.Success) {
+            cache.saveAssignmentDetail(accountKey, result.value)
+        }
+        return result
+    }
+
     suspend fun download(url: String): SitesSyncResult<SiteBinary> =
         runPortalCall { api.download(url) }
 

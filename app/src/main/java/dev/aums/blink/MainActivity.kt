@@ -118,6 +118,8 @@ class MainActivity : ComponentActivity() {
                                     updateDraftText = sitesViewModel::updateDraftText,
                                     addPendingFile = sitesViewModel::addPendingFile,
                                     removePendingFile = sitesViewModel::removePendingFile,
+                                    removeSubmittedAttachment =
+                                        sitesViewModel::removeSubmittedAttachment,
                                     submitStep = sitesViewModel::submitStep,
                                     openFile = sitesViewModel::openFile,
                                     openPendingFile = sitesViewModel::openPendingFile,

@@ -7,6 +7,7 @@ import dev.aums.blink.data.sites.ResourceDirectory
 import dev.aums.blink.data.sites.ResourceEntry
 import dev.aums.blink.data.sites.SiteAttachment
 import dev.aums.blink.data.sites.SiteTerm
+import dev.aums.blink.data.sites.SiteTermOrder
 import dev.aums.blink.data.sites.SiteToolLinks
 
 /**
@@ -28,7 +29,9 @@ class SitesCache(private val dao: SitesDao) {
                 termTitle = entity.termTitle,
             )
         }
-        return byTerm.map { (title, termSites) -> SiteTerm(title = title, sites = termSites) }
+        return SiteTermOrder.order(
+            byTerm.map { (title, termSites) -> SiteTerm(title = title, sites = termSites) },
+        )
     }
 
     suspend fun replaceTerms(accountKey: String, terms: List<SiteTerm>) {

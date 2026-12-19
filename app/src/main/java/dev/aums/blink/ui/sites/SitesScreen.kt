@@ -38,8 +38,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,7 +57,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -104,6 +110,7 @@ data class SitesActions(
     val updateDraftText: (String) -> Unit,
     val addPendingFile: (String, String?, ByteArray) -> Unit,
     val removePendingFile: (String) -> Unit,
+    val removeSubmittedAttachment: (SiteAttachment) -> Unit,
     val submitStep: () -> Unit,
     val openFile: (String) -> Unit,
     val openPendingFile: (String) -> Unit,
@@ -1033,9 +1040,45 @@ private fun AssignmentDetailPane(
         assignment.detailUrl == state.selectedAssignmentUrl
     }
     val listState = rememberLazyListState()
+    var showSubmitDialog by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(state.selectedAssignmentUrl) {
         listState.scrollToItem(0)
+        showSubmitDialog = false
+    }
+
+    if (showSubmitDialog && detail != null) {
+        AlertDialog(
+            onDismissRequest = {
+                if (!state.isSubmitting) showSubmitDialog = false
+            },
+            title = { Text("Submit assignment?") },
+            text = {
+                Text(
+                    "This is the final submission for \"${detail.title}\". " +
+                        "It will be sent to AUMS and you may not be able to edit it afterwards.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSubmitDialog = false
+                        actions.submitStep()
+                    },
+                    enabled = !state.isSubmitting,
+                ) {
+                    Text("Confirm Submit")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSubmitDialog = false },
+                    enabled = !state.isSubmitting,
+                ) {
+                    Text("Cancel")
+                }
+            },
+        )
     }
 
     PullToRefreshBox(
@@ -1089,6 +1132,13 @@ private fun AssignmentDetailPane(
                     detail = detail,
                     actions = actions,
                     onPickFile = onPickFile,
+                    onRequestSubmit = {
+                        if (state.submitArmed) {
+                            showSubmitDialog = true
+                        } else {
+                            actions.submitStep()
+                        }
+                    },
                 )
             }
         }
@@ -1100,6 +1150,7 @@ private fun LazyListScope.assignmentDetailItems(
     detail: AssignmentDetail,
     actions: SitesActions,
     onPickFile: () -> Unit,
+    onRequestSubmit: () -> Unit,
 ) {
     item(key = "assignment-summary") {
         AssignmentSummaryCard(detail)
@@ -1154,7 +1205,10 @@ private fun LazyListScope.assignmentDetailItems(
                 attachments = detail.submissionAttachments,
                 downloadingUrl = state.isDownloadingUrl,
                 enabled = !state.isSubmitting,
+                removingId = state.isRemovingAttachmentId,
+                canRemove = detail.canSubmit && detail.submissionForm != null,
                 onOpen = actions.openFile,
+                onRemove = actions.removeSubmittedAttachment,
             )
         }
     }
@@ -1201,8 +1255,9 @@ private fun LazyListScope.assignmentDetailItems(
             detail = detail,
             isLoading = state.isLoadingAssignment,
             isSubmitting = state.isSubmitting,
+            enabled = !state.isSubmitting && state.isRemovingAttachmentId == null,
             submitArmed = state.submitArmed,
-            onSubmit = actions.submitStep,
+            onSubmit = onRequestSubmit,
         )
     }
 }
@@ -1343,7 +1398,10 @@ private fun AttachmentsCard(
     attachments: List<SiteAttachment>,
     downloadingUrl: String?,
     enabled: Boolean,
+    removingId: String? = null,
+    canRemove: Boolean = false,
     onOpen: (String) -> Unit,
+    onRemove: ((SiteAttachment) -> Unit)? = null,
 ) {
     SectionCard(title = title) {
         Column {
@@ -1352,11 +1410,12 @@ private fun AttachmentsCard(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
                 val downloading = downloadingUrl == attachment.url
+                val removing = removingId != null && removingId == attachment.removeId
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable(enabled = enabled && !downloading) {
+                        .clickable(enabled = enabled && !downloading && !removing) {
                             onOpen(attachment.url)
                         }
                         .padding(vertical = 9.dp),
@@ -1385,7 +1444,13 @@ private fun AttachmentsCard(
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    if (downloading) {
+                    if (removing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    } else if (downloading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
@@ -1397,6 +1462,20 @@ private fun AttachmentsCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.tertiary,
                         )
+                    }
+                    if (canRemove && attachment.removeId != null && onRemove != null) {
+                        IconButton(
+                            onClick = { onRemove(attachment) },
+                            enabled = enabled && removingId == null && !downloading,
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Delete,
+                                contentDescription = "Remove ${attachment.name}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -1509,6 +1588,7 @@ private fun SubmitPanel(
     detail: AssignmentDetail,
     isLoading: Boolean,
     isSubmitting: Boolean,
+    enabled: Boolean,
     submitArmed: Boolean,
     onSubmit: () -> Unit,
 ) {
@@ -1568,7 +1648,7 @@ private fun SubmitPanel(
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = "Draft saved. Tap Confirm Submit to finalize. Editing text or changing files starts a new draft step.",
+                    text = "Draft saved. Tap Confirm Submit to review and finalize. Editing text or changing files starts a new draft step.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -1577,7 +1657,7 @@ private fun SubmitPanel(
 
     Button(
         onClick = onSubmit,
-        enabled = !isSubmitting,
+        enabled = enabled && !isSubmitting,
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 50.dp),
