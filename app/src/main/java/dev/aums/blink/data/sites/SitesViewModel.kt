@@ -40,7 +40,7 @@ data class SitesUiState(
     val isLoadingTools: Boolean = false,
     val toolsError: SitesError? = null,
     val toolsErrorMessage: String? = null,
-    val section: SiteSection = SiteSection.RESOURCES,
+    val section: SiteSection = SiteSection.ASSIGNMENTS,
     val resourcePath: String = "",
     val resourceUrl: String = "",
     val resourceDirectory: ResourceDirectory? = null,
@@ -205,14 +205,14 @@ class SitesViewModel(
                 sitesErrorMessage = current.sitesErrorMessage,
                 selectedSite = site,
                 isLoadingTools = true,
-                section = SiteSection.RESOURCES,
+                section = SiteSection.ASSIGNMENTS,
                 resourcePath = "",
                 resourceUrl = rootUrl,
             )
         }
-        // Resources live under a stable content-group URL, so load them in
-        // parallel with tool discovery instead of blocking on the menu fetch.
-        startResourcesLoad(site.id, "", rootUrl, useCache = true)
+        // Opening a course starts on Assignments; Resources loads on demand
+        // when the student switches to it. Assignments begin as soon as the
+        // cached or live tool link is available.
         startSiteToolsSync(site.id, loadCachedFirst = true)
     }
 

@@ -94,3 +94,9 @@
 - Tried: Added `CourseSite.displayTitle` (`courseCode ?: title`) and used it in `SiteCard` and `SiteHeader`; dropped the duplicate course-code eyebrow on the card. Sites without a course code (e.g. Institutional Survey) still show their full title. Added displayTitle assertions in `SitesParserTest`; bumped to `0.2.2` (`versionCode 4`).
 - Solved: `testDebugUnitTest` = 53 tests, 0 failures; `lintDebug` = 0 errors; signed release built and installed over 0.2.1 on `RFCR504W1PV`; verified `versionCode=4`, `versionName=0.2.2` and launched the app.
 - Next: Commit the 0.2.2 change and verify the Sites list visually on-device.
+
+## 2026-12-19 (v0.2.3 Sites default section)
+- Planned: Opening a course site should start on the Assignments section instead of Resources.
+- Tried: Changed `SitesViewModel.openSite` and `SitesUiState` default section to `ASSIGNMENTS`; removed the eager Resources root fetch from `openSite` so Resources loads on demand when switched to, while Assignments loads as soon as cached/live tool links are available. Updated docs and bumped to `0.2.3` (`versionCode 5`).
+- Solved: `testDebugUnitTest` = 53 tests, 0 failures; `lintDebug` = 0 errors; signed release built and installed over 0.2.2 on `RFCR504W1PV`; verified `versionCode=5`, `versionName=0.2.3` and launched the app.
+- Next: Commit the 0.2.3 change and verify on-device that opening a course lands on Assignments.
