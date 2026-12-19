@@ -1044,7 +1044,7 @@ private fun AssignmentDetailPane(
             onDismissRequest = {
                 if (!state.isSubmitting) showSubmitDialog = false
             },
-            title = { Text("Submit assignment?") },
+            title = { Text("Confirm final submission?") },
             text = {
                 Text(
                     "This is the final submission for \"${detail.title}\". " +
@@ -1190,18 +1190,49 @@ private fun LazyListScope.assignmentDetailItems(
         }
     }
 
+    val visibleSubmitted = detail.submissionAttachments.filterNot { attachment ->
+        attachment.removeId in state.removedAttachmentIds
+    }
+
     if (detail.submissionAttachments.isNotEmpty()) {
         item(key = "submitted-files") {
             AttachmentsCard(
                 title = "SUBMITTED FILES",
-                attachments = detail.submissionAttachments,
+                attachments = visibleSubmitted,
                 downloadingUrl = state.isDownloadingUrl,
                 enabled = !state.isSubmitting,
-                removingId = state.isRemovingAttachmentId,
                 canRemove = detail.canSubmit && detail.submissionForm != null,
+                emptyMessage = "No attachments yet. Choose a replacement file below, then tap Submit to save your draft.",
                 onOpen = actions.openFile,
                 onRemove = actions.removeSubmittedAttachment,
             )
+        }
+    }
+
+    if (state.removedAttachmentIds.isNotEmpty()) {
+        item(key = "staged-removal-notice") {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "Removed files are hidden for now. Attach a replacement file, then tap Submit to save your draft.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
         }
     }
 
@@ -1226,7 +1257,7 @@ private fun LazyListScope.assignmentDetailItems(
         item(key = "upload-files") {
             PendingFilesCard(
                 pendingFiles = state.pendingFiles,
-                existingCount = detail.submissionAttachments.size,
+                existingCount = visibleSubmitted.size,
                 isSubmitting = state.isSubmitting,
                 downloadingKey = state.isDownloadingUrl,
                 onPickFile = onPickFile,
@@ -1247,7 +1278,7 @@ private fun LazyListScope.assignmentDetailItems(
             detail = detail,
             isLoading = state.isLoadingAssignment,
             isSubmitting = state.isSubmitting,
-            enabled = !state.isSubmitting && state.isRemovingAttachmentId == null,
+            enabled = !state.isSubmitting,
             submitArmed = state.submitArmed,
             onSubmit = onRequestSubmit,
         )
@@ -1390,24 +1421,30 @@ private fun AttachmentsCard(
     attachments: List<SiteAttachment>,
     downloadingUrl: String?,
     enabled: Boolean,
-    removingId: String? = null,
     canRemove: Boolean = false,
+    emptyMessage: String? = null,
     onOpen: (String) -> Unit,
     onRemove: ((SiteAttachment) -> Unit)? = null,
 ) {
     SectionCard(title = title) {
         Column {
+            if (attachments.isEmpty() && !emptyMessage.isNullOrBlank()) {
+                Text(
+                    text = emptyMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             attachments.forEachIndexed { index, attachment ->
                 if (index > 0) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
                 val downloading = downloadingUrl == attachment.url
-                val removing = removingId != null && removingId == attachment.removeId
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable(enabled = enabled && !downloading && !removing) {
+                        .clickable(enabled = enabled && !downloading) {
                             onOpen(attachment.url)
                         }
                         .padding(vertical = 9.dp),
@@ -1436,13 +1473,7 @@ private fun AttachmentsCard(
                         }
                     }
                     Spacer(Modifier.width(8.dp))
-                    if (removing) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    } else if (downloading) {
+                    if (downloading) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
@@ -1458,7 +1489,7 @@ private fun AttachmentsCard(
                     if (canRemove && attachment.removeId != null && onRemove != null) {
                         IconButton(
                             onClick = { onRemove(attachment) },
-                            enabled = enabled && removingId == null && !downloading,
+                            enabled = enabled && !downloading,
                             modifier = Modifier.size(36.dp),
                         ) {
                             Icon(
@@ -1640,7 +1671,7 @@ private fun SubmitPanel(
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
-                    text = "Draft saved. Tap Confirm Submit to review and finalize. Editing text or changing files starts a new draft step.",
+                    text = "Draft saved. Tap Final Submit to review and confirm. Editing text or changing files starts a new draft step.",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -1676,7 +1707,7 @@ private fun SubmitPanel(
             Spacer(Modifier.width(10.dp))
             Text(if (submitArmed) "Submitting…" else "Saving draft…")
         } else {
-            Text(if (submitArmed) "Confirm Submit" else "Submit")
+            Text(if (submitArmed) "Final Submit" else "Submit")
         }
     }
     if (!submitArmed) {

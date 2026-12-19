@@ -93,8 +93,11 @@ class SitesRepository(
         detailUrl: String,
         text: String,
         files: List<SiteUploadFile>,
+        removeAttachmentIds: List<String> = emptyList(),
     ): SitesSyncResult<AssignmentDetail> {
-        val result = runPortalCall { api.saveDraft(detailUrl, text, files) }
+        val result = runPortalCall {
+            api.saveDraft(detailUrl, text, files, removeAttachmentIds)
+        }
         if (result is SitesSyncResult.Success) {
             cache.saveAssignmentDetail(accountKey, result.value)
         }
@@ -105,21 +108,11 @@ class SitesRepository(
         detailUrl: String,
         text: String,
         files: List<SiteUploadFile>,
+        removeAttachmentIds: List<String> = emptyList(),
     ): SitesSyncResult<AssignmentDetail> {
-        val result = runPortalCall { api.submitFinal(detailUrl, text, files) }
-        if (result is SitesSyncResult.Success) {
-            cache.saveAssignmentDetail(accountKey, result.value)
+        val result = runPortalCall {
+            api.submitFinal(detailUrl, text, files, removeAttachmentIds)
         }
-        return result
-    }
-
-    suspend fun removeAttachment(
-        detailUrl: String,
-        attachmentId: String,
-        text: String,
-        files: List<SiteUploadFile> = emptyList(),
-    ): SitesSyncResult<AssignmentDetail> {
-        val result = runPortalCall { api.removeAttachment(detailUrl, attachmentId, text, files) }
         if (result is SitesSyncResult.Success) {
             cache.saveAssignmentDetail(accountKey, result.value)
         }

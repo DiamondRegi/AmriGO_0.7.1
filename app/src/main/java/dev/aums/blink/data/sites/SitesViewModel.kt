@@ -59,7 +59,7 @@ data class SitesUiState(
     val draftText: String = "",
     val pendingFiles: List<PendingSiteFile> = emptyList(),
     val isSubmitting: Boolean = false,
-    val isRemovingAttachmentId: String? = null,
+    val removedAttachmentIds: Set<String> = emptySet(),
     val submitArmed: Boolean = false,
     val submissionNotice: String? = null,
     val submissionError: String? = null,
@@ -107,7 +107,6 @@ class SitesViewModel(
     private var assignmentsJob: Job? = null
     private var detailJob: Job? = null
     private var submitJob: Job? = null
-    private var removeJob: Job? = null
     private var fileJob: Job? = null
 
     private val folderStack = ArrayDeque<Pair<String, String>>()
@@ -603,7 +602,6 @@ class SitesViewModel(
     fun openAssignment(detailUrl: String) {
         detailJob?.cancel()
         submitJob?.cancel()
-        removeJob?.cancel()
         _state.update {
             it.copy(
                 selectedAssignmentUrl = detailUrl,
@@ -614,7 +612,7 @@ class SitesViewModel(
                 draftText = "",
                 pendingFiles = emptyList(),
                 isSubmitting = false,
-                isRemovingAttachmentId = null,
+                removedAttachmentIds = emptySet(),
                 submitArmed = false,
                 submissionNotice = null,
                 submissionError = null,
@@ -626,12 +624,13 @@ class SitesViewModel(
     fun refreshAssignment() {
         val state = _state.value
         val detailUrl = state.selectedAssignmentUrl ?: return
-        if (state.isSubmitting || state.isRemovingAttachmentId != null) return
+        if (state.isSubmitting) return
         _state.update {
             it.copy(
                 isLoadingAssignment = true,
                 assignmentError = null,
                 assignmentErrorMessage = null,
+                removedAttachmentIds = emptySet(),
                 submissionError = null,
             )
         }
@@ -706,10 +705,9 @@ class SitesViewModel(
     }
 
     fun closeAssignment() {
-        if (_state.value.isSubmitting || _state.value.isRemovingAttachmentId != null) return
+        if (_state.value.isSubmitting) return
         detailJob?.cancel()
         submitJob?.cancel()
-        removeJob?.cancel()
         _state.update {
             it.copy(
                 selectedAssignmentUrl = null,
@@ -719,7 +717,7 @@ class SitesViewModel(
                 assignmentErrorMessage = null,
                 draftText = "",
                 pendingFiles = emptyList(),
-                isRemovingAttachmentId = null,
+                removedAttachmentIds = emptySet(),
                 submitArmed = false,
                 submissionNotice = null,
                 submissionError = null,
@@ -774,13 +772,14 @@ class SitesViewModel(
         val state = _state.value
         val detailUrl = state.selectedAssignmentUrl ?: return
         val detail = state.assignmentDetail ?: return
-        if (state.isSubmitting || state.isRemovingAttachmentId != null) return
         if (detail.submissionForm == null) return
+        if (state.isSubmitting) return
         val siteId = state.selectedSite?.id ?: return
         val tools = state.siteTools
         val finalize = state.submitArmed
         val text = state.draftText
         val pendingFiles = state.pendingFiles
+        val removedIds = state.removedAttachmentIds.toList()
         val uploadFiles = pendingFiles.map { file ->
             SiteUploadFile(name = file.name, mimeType = file.mimeType, bytes = file.bytes)
         }
@@ -796,9 +795,9 @@ class SitesViewModel(
         submitJob = viewModelScope.launch {
             try {
                 val result = if (finalize) {
-                    repository.submitFinal(detailUrl, text, uploadFiles)
+                    repository.submitFinal(detailUrl, text, uploadFiles, removedIds)
                 } else {
-                    repository.saveDraft(detailUrl, text, uploadFiles)
+                    repository.saveDraft(detailUrl, text, uploadFiles, removedIds)
                 }
                 if (_state.value.selectedAssignmentUrl != detailUrl) return@launch
                 when (result) {
@@ -814,7 +813,7 @@ class SitesViewModel(
                         val notice = when {
                             finalize -> "Assignment submitted."
                             canContinue ->
-                                "Draft saved. Review your work, then tap Submit again to finalize."
+                                "Draft saved. Review your work, then tap Final Submit to confirm."
 
                             else -> "Draft saved. Refresh the assignment to continue."
                         }
@@ -823,6 +822,7 @@ class SitesViewModel(
                                 assignmentDetail = updated,
                                 draftText = nextText,
                                 pendingFiles = emptyList(),
+                                removedAttachmentIds = emptySet(),
                                 isSubmitting = false,
                                 submitArmed = armed,
                                 submissionNotice = notice,
@@ -856,76 +856,22 @@ class SitesViewModel(
         }
     }
 
+    /**
+     * Hides a saved draft attachment from the current editing session, matching
+     * the portal's Remove link. The removal is sent to AUMS with the next
+     * draft save, together with any replacement file picked before saving.
+     */
     fun removeSubmittedAttachment(attachment: SiteAttachment) {
         val state = _state.value
-        val detailUrl = state.selectedAssignmentUrl ?: return
         val attachmentId = attachment.removeId?.takeIf { it.isNotBlank() } ?: return
-        val siteId = state.selectedSite?.id ?: return
-        if (state.isSubmitting || state.isRemovingAttachmentId != null) return
-        val text = state.draftText
-        val pendingFiles = state.pendingFiles
-        val uploadFiles = pendingFiles.map { file ->
-            SiteUploadFile(name = file.name, mimeType = file.mimeType, bytes = file.bytes)
-        }
-        val tools = state.siteTools
-        removeJob?.cancel()
+        if (state.isSubmitting) return
         _state.update {
             it.copy(
-                isRemovingAttachmentId = attachmentId,
+                removedAttachmentIds = it.removedAttachmentIds + attachmentId,
                 submitArmed = false,
                 submissionNotice = null,
                 submissionError = null,
             )
-        }
-        removeJob = viewModelScope.launch {
-            try {
-                val result = repository.removeAttachment(detailUrl, attachmentId, text, uploadFiles)
-                if (_state.value.selectedAssignmentUrl != detailUrl) return@launch
-                when (result) {
-                    is SitesSyncResult.Success -> {
-                        val updated = result.value
-                        _state.update { current ->
-                            val previous = current.assignmentDetail?.submissionText.orEmpty()
-                            val keepTyped = current.draftText.isNotBlank() &&
-                                current.draftText != previous
-                            current.copy(
-                                assignmentDetail = updated,
-                                draftText = if (updated.allowTextSubmission) {
-                                    if (keepTyped) current.draftText else updated.submissionText
-                                } else {
-                                    ""
-                                },
-                                pendingFiles = emptyList(),
-                                isRemovingAttachmentId = null,
-                                submitArmed = false,
-                                submissionNotice = "Attachment removed.",
-                                submissionError = null,
-                            )
-                        }
-                        refreshAssignmentsAfterMutation(siteId, tools)
-                    }
-
-                    is SitesSyncResult.Failure -> {
-                        _state.update {
-                            it.copy(
-                                isRemovingAttachmentId = null,
-                                submissionError = sitesErrorMessage(result.error, result.message),
-                            )
-                        }
-                    }
-                }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                if (_state.value.selectedAssignmentUrl == detailUrl) {
-                    _state.update {
-                        it.copy(
-                            isRemovingAttachmentId = null,
-                            submissionError = "Something went wrong. Try again.",
-                        )
-                    }
-                }
-            }
         }
     }
 
@@ -1114,7 +1060,6 @@ class SitesViewModel(
         assignmentsJob?.cancel()
         detailJob?.cancel()
         submitJob?.cancel()
-        removeJob?.cancel()
     }
 
     private fun isActiveSite(siteId: String): Boolean =

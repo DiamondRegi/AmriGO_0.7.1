@@ -169,247 +169,31 @@ class SitesApi(
         detailUrl: String,
         text: String,
         files: List<SiteUploadFile>,
+        removeAttachmentIds: List<String> = emptyList(),
     ): SitesApiResult<AssignmentDetail> = withContext(Dispatchers.IO) {
-        mutateAssignment(detailUrl, text, files, finalize = false)
+        mutateAssignment(
+            detailUrl = detailUrl,
+            text = text,
+            files = files,
+            finalize = false,
+            removeAttachmentIds = removeAttachmentIds,
+        )
     }
 
     suspend fun submitFinal(
         detailUrl: String,
         text: String,
         files: List<SiteUploadFile>,
+        removeAttachmentIds: List<String> = emptyList(),
     ): SitesApiResult<AssignmentDetail> = withContext(Dispatchers.IO) {
-        mutateAssignment(detailUrl, text, files, finalize = true)
-    }
-
-    /**
-     * Removes an attachment already saved on a draft submission. Mirrors the
-     * Sakai page: first posts `option=removeAttachment` with
-     * `currentAttachment` set to the file id (which only edits the tool
-     * session's working attachment list), then posts `option=save` so the
-     * removal is actually persisted to the draft before reloading the detail.
-     */
-    suspend fun removeAttachment(
-        detailUrl: String,
-        attachmentId: String,
-        text: String,
-        files: List<SiteUploadFile> = emptyList(),
-    ): SitesApiResult<AssignmentDetail> = withContext(Dispatchers.IO) {
-        when (val portal = ensurePortal()) {
-            is HttpOutcome.Success -> Unit
-            HttpOutcome.SessionExpired -> return@withContext SitesApiResult.SessionExpired
-            HttpOutcome.SessionConflict -> return@withContext SitesApiResult.SessionConflict
-            is HttpOutcome.Failure -> return@withContext SitesApiResult.Failure(
-                portal.error,
-                portal.message,
-            )
-        }
-
-        val initialDetail = when (val loaded = loadDetail(detailUrl)) {
-            is DetailLoad.Loaded -> loaded.detail
-            DetailLoad.SessionExpired -> return@withContext SitesApiResult.SessionExpired
-            DetailLoad.SessionConflict -> return@withContext SitesApiResult.SessionConflict
-            is DetailLoad.Failed -> return@withContext SitesApiResult.Failure(
-                loaded.error,
-                loaded.message,
-            )
-        }
-        var currentForm = initialDetail.submissionForm
-            ?: return@withContext SitesApiResult.Failure(
-                SitesError.ACTION_REJECTED,
-                "This attachment can't be removed right now.",
-            )
-
-        // Upload any replacement files the student already picked so a draft
-        // that must keep at least one attachment can still swap out its last
-        // file in a single action.
-        for (file in files) {
-            val uploadOutcome = postMultipart(
-                form = currentForm,
-                option = "cancel",
-                text = null,
-                textareaName = currentForm.textareaName,
-                includeText = false,
-                extraQuery = mapOf(
-                    "sakai_action" to "doAttachUpload",
-                    "panel" to "Main",
-                ),
-                file = file,
-            )
-            when (uploadOutcome) {
-                HttpOutcome.SessionExpired -> return@withContext SitesApiResult.Failure(
-                    SitesError.SESSION_EXPIRED,
-                    "Your session expired during upload. Refresh and try again.",
-                )
-
-                HttpOutcome.SessionConflict -> return@withContext SitesApiResult.SessionConflict
-                is HttpOutcome.Failure -> return@withContext SitesApiResult.Failure(
-                    uploadOutcome.error,
-                    uploadOutcome.message,
-                )
-
-                is HttpOutcome.Success -> {
-                    val uploadErrors = SitesParser.parseActionErrors(uploadOutcome.html)
-                    if (uploadErrors.isNotEmpty()) {
-                        return@withContext SitesApiResult.Failure(
-                            SitesError.ACTION_REJECTED,
-                            uploadErrors.joinToString("\n"),
-                        )
-                    }
-                    val updatedForm = SitesParser.parseSubmissionForm(
-                        html = uploadOutcome.html,
-                        baseUrl = uploadOutcome.finalUrl.toString(),
-                    )
-                    if (updatedForm == null || updatedForm.isConfirmation) {
-                        return@withContext SitesApiResult.Failure(
-                            SitesError.PORTAL_CHANGED,
-                            "The portal didn't accept the attached file.",
-                        )
-                    }
-                    currentForm = updatedForm
-                }
-            }
-        }
-
-        val outcome = postMultipart(
-            form = currentForm,
-            option = "removeAttachment",
-            text = null,
-            textareaName = currentForm.textareaName,
-            includeText = false,
-            extraQuery = emptyMap(),
-            file = null,
-            fieldOverrides = mapOf("currentAttachment" to attachmentId),
-        )
-        val removeHtml = when (outcome) {
-            HttpOutcome.SessionExpired -> return@withContext SitesApiResult.Failure(
-                SitesError.SESSION_EXPIRED,
-                "Your session expired while removing the file. Refresh and try again.",
-            )
-
-            HttpOutcome.SessionConflict -> return@withContext SitesApiResult.SessionConflict
-            is HttpOutcome.Failure -> return@withContext SitesApiResult.Failure(
-                outcome.error,
-                outcome.message,
-            )
-
-            is HttpOutcome.Success -> outcome
-        }
-        val removeErrors = SitesParser.parseActionErrors(removeHtml.html)
-        if (removeErrors.isNotEmpty()) {
-            return@withContext SitesApiResult.Failure(
-                SitesError.ACTION_REJECTED,
-                removeErrors.joinToString("\n"),
-            )
-        }
-        val workingForm = SitesParser.parseSubmissionForm(
-            html = removeHtml.html,
-            baseUrl = removeHtml.finalUrl.toString(),
-        ) ?: currentForm
-        val removedDetail = SitesParser.parseAssignmentDetail(
-            html = removeHtml.html,
-            baseUrl = removeHtml.finalUrl.toString(),
-            sourceUrl = detailUrl,
-        )
-
-        // doRemove_attachment only updates the tool session. Saving the draft
-        // in the same session is what removes the file from the submission.
-        if (!workingForm.isConfirmation) {
-            val saveOutcome = postMultipart(
-                form = workingForm,
-                option = "save",
-                text = text,
-                textareaName = workingForm.textareaName,
-                includeText = workingForm.hasTextarea,
-                extraQuery = emptyMap(),
-                file = null,
-            )
-            when (saveOutcome) {
-                HttpOutcome.SessionExpired -> return@withContext SitesApiResult.Failure(
-                    SitesError.SESSION_EXPIRED,
-                    "Your session expired while removing the file. Refresh and try again.",
-                )
-
-                HttpOutcome.SessionConflict -> return@withContext SitesApiResult.SessionConflict
-                is HttpOutcome.Failure -> return@withContext SitesApiResult.Failure(
-                    saveOutcome.error,
-                    saveOutcome.message,
-                )
-
-                is HttpOutcome.Success -> {
-                    val saveErrors = SitesParser.parseActionErrors(saveOutcome.html)
-                    if (saveErrors.isNotEmpty()) {
-                        val remaining = removedDetail?.submissionAttachments?.size
-                            ?: (initialDetail.submissionAttachments.size - 1 + files.size)
-                        val message = if (
-                            remaining <= 0 &&
-                            saveErrors.any { it.contains("at least one", ignoreCase = true) }
-                        ) {
-                            "AUMS requires at least one file on this assignment, so the last attachment can't be removed. Add another file first."
-                        } else {
-                            saveErrors.joinToString("\n")
-                        }
-                        return@withContext SitesApiResult.Failure(
-                            SitesError.ACTION_REJECTED,
-                            message,
-                        )
-                    }
-                    val savedDetail = SitesParser.parseAssignmentDetail(
-                        html = saveOutcome.html,
-                        baseUrl = saveOutcome.finalUrl.toString(),
-                        sourceUrl = detailUrl,
-                    )
-                    val refreshed = refreshAfterMutation(detailUrl)
-                    val result = refreshed ?: savedDetail ?: removedDetail ?: fallbackRemoved(
-                        detail = initialDetail,
-                        attachmentId = attachmentId,
-                        text = text,
-                    )
-                    return@withContext if (result.stillHasAttachment(attachmentId)) {
-                        SitesApiResult.Failure(
-                            SitesError.ACTION_REJECTED,
-                            "AUMS didn't remove that attachment. Refresh and try again.",
-                        )
-                    } else {
-                        SitesApiResult.Success(result)
-                    }
-                }
-            }
-        }
-
-        val refreshed = refreshAfterMutation(detailUrl)
-        val result = refreshed ?: removedDetail?.copy(
-            submissionAttachments = removedDetail.submissionAttachments.filterNot { attachment ->
-                attachment.removeId == attachmentId
-            },
-        ) ?: fallbackRemoved(
-            detail = initialDetail,
-            attachmentId = attachmentId,
+        mutateAssignment(
+            detailUrl = detailUrl,
             text = text,
+            files = files,
+            finalize = true,
+            removeAttachmentIds = removeAttachmentIds,
         )
-        return@withContext if (result.stillHasAttachment(attachmentId)) {
-            SitesApiResult.Failure(
-                SitesError.ACTION_REJECTED,
-                "AUMS didn't remove that attachment. Refresh and try again.",
-            )
-        } else {
-            SitesApiResult.Success(result)
-        }
     }
-
-    private fun AssignmentDetail.stillHasAttachment(attachmentId: String): Boolean =
-        submissionAttachments.any { attachment -> attachment.removeId == attachmentId }
-
-    private fun fallbackRemoved(
-        detail: AssignmentDetail,
-        attachmentId: String,
-        text: String,
-    ): AssignmentDetail = detail.copy(
-        status = "Draft - In progress",
-        submissionAttachments = detail.submissionAttachments.filterNot { attachment ->
-            attachment.removeId == attachmentId
-        },
-        submissionText = if (detail.allowTextSubmission) text else detail.submissionText,
-    )
 
     suspend fun download(url: String): SitesApiResult<SiteBinary> = withContext(Dispatchers.IO) {
         val requestUrl = url.toHttpUrlOrNull()
@@ -484,6 +268,7 @@ class SitesApi(
         text: String,
         files: List<SiteUploadFile>,
         finalize: Boolean,
+        removeAttachmentIds: List<String> = emptyList(),
     ): SitesApiResult<AssignmentDetail> {
         // These calls happen before anything is changed on the server, so a
         // stale session can safely be renewed and the whole action retried.
@@ -561,6 +346,59 @@ class SitesApi(
             }
         }
 
+        val pendingRemovalIds = removeAttachmentIds
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        // Stage removals the same way the Sakai page does: each removeAttachment
+        // call edits the tool session's working attachment list. The save (or
+        // confirm) POST below then either persists all of them or rejects the
+        // whole change.
+        for (attachmentId in pendingRemovalIds) {
+            val removeOutcome = postMultipart(
+                form = currentForm,
+                option = "removeAttachment",
+                text = null,
+                textareaName = currentForm.textareaName,
+                includeText = false,
+                extraQuery = emptyMap(),
+                file = null,
+                fieldOverrides = mapOf("currentAttachment" to attachmentId),
+            )
+            when (removeOutcome) {
+                HttpOutcome.SessionExpired -> return SitesApiResult.Failure(
+                    SitesError.SESSION_EXPIRED,
+                    "Your session expired while removing the file. Refresh and try again.",
+                )
+
+                HttpOutcome.SessionConflict -> return SitesApiResult.SessionConflict
+                is HttpOutcome.Failure -> return SitesApiResult.Failure(
+                    removeOutcome.error,
+                    removeOutcome.message,
+                )
+
+                is HttpOutcome.Success -> {
+                    val removeErrors = SitesParser.parseActionErrors(removeOutcome.html)
+                    if (removeErrors.isNotEmpty()) {
+                        return SitesApiResult.Failure(
+                            SitesError.ACTION_REJECTED,
+                            removeErrors.joinToString("\n"),
+                        )
+                    }
+                    currentForm = SitesParser.parseSubmissionForm(
+                        html = removeOutcome.html,
+                        baseUrl = removeOutcome.finalUrl.toString(),
+                    ) ?: currentForm
+                    SitesParser.parseAssignmentDetail(
+                        html = removeOutcome.html,
+                        baseUrl = removeOutcome.finalUrl.toString(),
+                        sourceUrl = detailUrl,
+                    )?.let { latestDetail = it }
+                }
+            }
+        }
+
         if (!finalize) {
             val saveOutcome = postMultipart(
                 form = currentForm,
@@ -586,19 +424,51 @@ class SitesApi(
                 is HttpOutcome.Success -> {
                     val errors = SitesParser.parseActionErrors(saveOutcome.html)
                     if (errors.isNotEmpty()) {
+                        val removedExisting = initialDetail.submissionAttachments.count { attachment ->
+                            attachment.removeId in pendingRemovalIds
+                        }
+                        val remaining = (initialDetail.submissionAttachments.size -
+                            removedExisting + files.size).coerceAtLeast(0)
+                        val message = if (
+                            remaining <= 0 &&
+                            errors.any { it.contains("at least one", ignoreCase = true) }
+                        ) {
+                            if (pendingRemovalIds.isEmpty()) {
+                                "AUMS requires at least one file on this assignment. Choose a file to upload before saving the draft."
+                            } else {
+                                "AUMS requires at least one file on this assignment, so the last attachment can't be removed. Add another file first."
+                            }
+                        } else {
+                            errors.joinToString("\n")
+                        }
                         return SitesApiResult.Failure(
                             SitesError.ACTION_REJECTED,
-                            errors.joinToString("\n"),
+                            message,
                         )
                     }
-                    val refreshed = refreshAfterMutation(detailUrl)
-                    return SitesApiResult.Success(
-                        refreshed ?: fallbackAfterMutation(
-                            detail = latestDetail,
-                            finalize = false,
-                            text = text,
-                        ),
+                    val savedDetail = SitesParser.parseAssignmentDetail(
+                        html = saveOutcome.html,
+                        baseUrl = saveOutcome.finalUrl.toString(),
+                        sourceUrl = detailUrl,
                     )
+                    val refreshed = refreshAfterMutation(detailUrl)
+                    val result = refreshed ?: savedDetail ?: fallbackAfterMutation(
+                        detail = latestDetail,
+                        finalize = false,
+                        text = text,
+                        removedAttachmentIds = pendingRemovalIds.toSet(),
+                    )
+                    val leftover = result.submissionAttachments.any { attachment ->
+                        attachment.removeId in pendingRemovalIds
+                    }
+                    return if (leftover) {
+                        SitesApiResult.Failure(
+                            SitesError.ACTION_REJECTED,
+                            "AUMS didn't remove that attachment. Refresh and try again.",
+                        )
+                    } else {
+                        SitesApiResult.Success(result)
+                    }
                 }
             }
         }
@@ -671,13 +541,23 @@ class SitesApi(
                     )
                 }
                 val refreshed = refreshAfterMutation(detailUrl)
-                return SitesApiResult.Success(
-                    refreshed ?: fallbackAfterMutation(
-                        detail = latestDetail,
-                        finalize = true,
-                        text = text,
-                    ),
+                val result = refreshed ?: fallbackAfterMutation(
+                    detail = latestDetail,
+                    finalize = true,
+                    text = text,
+                    removedAttachmentIds = pendingRemovalIds.toSet(),
                 )
+                val leftover = result.submissionAttachments.any { attachment ->
+                    attachment.removeId in pendingRemovalIds
+                }
+                return if (leftover) {
+                    SitesApiResult.Failure(
+                        SitesError.ACTION_REJECTED,
+                        "AUMS didn't remove that attachment. Refresh and try again.",
+                    )
+                } else {
+                    SitesApiResult.Success(result)
+                }
             }
         }
     }
@@ -715,6 +595,7 @@ class SitesApi(
         detail: AssignmentDetail,
         finalize: Boolean,
         text: String,
+        removedAttachmentIds: Set<String> = emptySet(),
     ): AssignmentDetail = detail.copy(
         status = if (finalize) {
             "Submitted"
@@ -722,7 +603,13 @@ class SitesApi(
             "Draft - In progress"
         },
         submissionText = if (detail.allowTextSubmission) text else detail.submissionText,
-        submissionAttachments = detail.submissionAttachments,
+        submissionAttachments = if (removedAttachmentIds.isEmpty()) {
+            detail.submissionAttachments
+        } else {
+            detail.submissionAttachments.filterNot { attachment ->
+                attachment.removeId in removedAttachmentIds
+            }
+        },
         // The refreshed form could not be loaded, so a stale CSRF/action must
         // not be reused; the UI offers a refresh before another submission.
         canSubmit = false,
