@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -95,8 +93,10 @@ import java.util.Locale
  *  - All courses   a card per course, reported marks as tiles you can tap to
  *                  compare, and a compact note of what is still missing.
  *  - Course detail every exam of one course in portal order: reported first,
- *                  then a separate "waiting for marks" block.
- *  - Compare       one exam across every course.
+ *                  then a separate waiting-for-marks block. Every exam row
+ *                  opens Compare for that exam across all courses.
+ *  - Compare       one exam across every course; the exam chooser is one
+ *                  horizontally scrollable row of chips.
  *
  * AUMS publishes a matrix, not a score. There are no averages, totals or
  * percentages on this screen, and no invented exam categories (Tests, Lab and
@@ -448,6 +448,10 @@ private fun ReportScaffold(
     LaunchedEffect(modeKey) { listState.scrollToItem(0) }
 
     val openCompare: () -> Unit = { compareIndex = defaultCompareIndex(components) }
+    val openCompareAt: (Int) -> Unit = { componentIndex ->
+        detailIndex = -1
+        compareIndex = componentIndex
+    }
     val topPadding = if (hasSemesterBar) 12.dp else 28.dp
 
     LazyColumn(
@@ -533,7 +537,11 @@ private fun ReportScaffold(
                     )
                 }
                 item(key = "reported-panel") {
-                    ExamPanel(entries = reported, courseCode = code)
+                    ExamPanel(
+                        entries = reported,
+                        courseCode = code,
+                        onOpenExam = openCompareAt,
+                    )
                 }
             }
 
@@ -545,7 +553,11 @@ private fun ReportScaffold(
                     )
                 }
                 item(key = "waiting-panel") {
-                    ExamPanel(entries = waiting, courseCode = code)
+                    ExamPanel(
+                        entries = waiting,
+                        courseCode = code,
+                        onOpenExam = openCompareAt,
+                    )
                 }
             }
 
@@ -560,7 +572,7 @@ private fun ReportScaffold(
                 SectionLabel(title = "Choose an exam", hint = null)
             }
             item(key = "compare-chips") {
-                ExamChipFlow(
+                ExamChipRow(
                     components = components,
                     selectedIndex = openExam,
                     onSelect = { index -> compareIndex = index },
@@ -604,13 +616,10 @@ private fun ReportScaffold(
                     courseIndex = index,
                     components = components,
                     onOpen = {
-                        compareIndex = -1
                         detailIndex = index
+                        compareIndex = -1
                     },
-                    onCompare = { componentIndex ->
-                        detailIndex = -1
-                        compareIndex = componentIndex
-                    },
+                    onCompare = openCompareAt,
                 )
             }
         }
@@ -868,7 +877,6 @@ private fun CourseCard(
     val entries = entriesFor(components, courseIndex)
     val reported = entries.filter { entry -> entry.isReported }
     val notPublished = entries.filter { entry -> entry.cell.status == MarkCellStatus.NOT_PUBLISHED }
-    val blankCount = entries.count { entry -> entry.cell.status == MarkCellStatus.EMPTY }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -901,7 +909,6 @@ private fun CourseCard(
             CourseNotes(
                 reportedCount = reported.size,
                 notPublished = notPublished,
-                blankCount = blankCount,
             )
         }
     }
@@ -1027,14 +1034,13 @@ private fun ScoreTile(
 }
 
 /**
- * What is not a score yet, kept to at most two short lines: "not published"
- * stays visible in words, and the blank count is summarised instead of listed.
+ * What is not a score yet, kept to one short line: "not published" stays
+ * visible in words instead of listing or counting every blank exam here.
  */
 @Composable
 private fun CourseNotes(
     reportedCount: Int,
     notPublished: List<CourseEntry>,
-    blankCount: Int,
 ) {
     if (reportedCount == 0 && notPublished.isEmpty()) {
         Spacer(Modifier.height(8.dp))
@@ -1062,19 +1068,6 @@ private fun CourseNotes(
                 modifier = Modifier.weight(1f),
             )
         }
-    }
-
-    if (blankCount > 0) {
-        Spacer(Modifier.height(if (notPublished.isEmpty()) 10.dp else 6.dp))
-        Text(
-            text = if (blankCount == 1) {
-                "1 exam waiting for marks"
-            } else {
-                "$blankCount exams waiting for marks"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -1117,6 +1110,7 @@ private fun DetailsAction(
 private fun ExamPanel(
     entries: List<CourseEntry>,
     courseCode: String,
+    onOpenExam: (Int) -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -1133,7 +1127,11 @@ private fun ExamPanel(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                     )
                 }
-                ExamRow(entry = entry, courseCode = courseCode)
+                ExamRow(
+                    entry = entry,
+                    courseCode = courseCode,
+                    onClick = { onOpenExam(entry.componentIndex) },
+                )
             }
         }
     }
@@ -1143,6 +1141,7 @@ private fun ExamPanel(
 private fun ExamRow(
     entry: CourseEntry,
     courseCode: String,
+    onClick: () -> Unit,
 ) {
     val examName = entry.examName()
     val description = markDescription(
@@ -1155,8 +1154,14 @@ private fun ExamRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .padding(vertical = 10.dp)
-            .clearAndSetSemantics { contentDescription = description },
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(
+                role = Role.Button,
+                onClickLabel = "Compare across courses",
+                onClick = onClick,
+            )
+            .semantics { contentDescription = description }
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1165,7 +1170,9 @@ private fun ExamRow(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
+        CompareGlyph()
+        Spacer(Modifier.width(8.dp))
         MarkValue(cell = entry.cell)
     }
 }
@@ -1191,19 +1198,28 @@ private fun NotePanel(text: String) {
 // Compare
 // ---------------------------------------------------------------------------
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ExamChipFlow(
+private fun ExamChipRow(
     components: List<MarksComponent>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
 ) {
-    FlowRow(
+    val listState = rememberLazyListState()
+    LaunchedEffect(Unit) {
+        if (selectedIndex in components.indices) {
+            listState.scrollToItem(selectedIndex)
+        }
+    }
+    LazyRow(
+        state = listState,
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(end = 4.dp),
     ) {
-        components.forEachIndexed { index, component ->
+        itemsIndexed(
+            items = components,
+            key = { index, _ -> "exam-chip:$index" },
+        ) { index, component ->
             ExamChip(
                 label = component.examName.ifBlank { "Exam ${index + 1}" },
                 selected = index == selectedIndex,
