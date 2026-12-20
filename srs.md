@@ -159,7 +159,7 @@ The app works around the slowness of the legacy portal by:
 - Semester IDs observed: `590` = semester 1, `591` = semester 2 (only registered semesters appear; `0` = Select).
 - Response is a mark report table: header row `Exam Name | Academic Period | Exam Type | <course code>...`; following rows are exam components with values per course that may be numeric, blank, or `NP` (Not Published). A semester with no data returns no mark rows.
 - **View Grades:** `/aums/Jsp/StudentGrade/StudentPerformanceWithSurvey.jsp?action=UMS-EVAL_STUDPERFORMSURVEY_INIT_SCREEN&isMenu=true`.
-- Semester selection POSTs to the same URL with `Page_refIndex_hidden=1`, `htmlPageTopContainer_action=UMS-EVAL_STUDPERFORMSURVEY_CHANGESEM_SCREEN`, `htmlPageTopContainer_selectStep=<semesterId>`, `htmlPageTopContainer_status=`, `htmlPageTopContainer_notify=I`.
+- The client GETs the init page first to establish portal screen state, then POSTs semester selection to the same URL with `Page_refIndex_hidden=1`, `htmlPageTopContainer_action=UMS-EVAL_STUDPERFORMSURVEY_CHANGESEM_SCREEN`, `htmlPageTopContainer_selectStep=<semesterId>`, `htmlPageTopContainer_status=`, `htmlPageTopContainer_notify=I`. A POST without the preceding GET returns `ErrorPageDisplay.jsp` (`Specified row (-1) is out of range.`).
 - Response contains `<div id="Grades">` with a table whose columns are `Sem | Course Code | Course Name | Academic Term Period | Type | Grade`; hidden status carries messages such as `Result Not Published.` when no grade rows exist. Parsing tolerates the portal's malformed `<b>`/`<span>` markup and nested layout tables.
 
 ### 6.4 Sites (Sakai) endpoints
