@@ -201,4 +201,4 @@ Release signing (local only, never commit):
 - Both match `.gitignore` (`keystore.properties`, `*.jks`). Back up the keystore and passwords safely; every future update for installed classmates must be signed with the same key.
 - Without `keystore.properties`, `app/build.gradle.kts` still configures `release` (R8 + resource shrinking) but leaves it unsigned. With the local file, `assembleRelease` produces the signed `app/build/outputs/apk/release/app-release.apk` (currently ~1.7 MB). Verify with `"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk`.
 - Release builds enable R8 minification and resource shrinking; debug builds use the default debug key. Debug and release installs cannot replace each other, so uninstall one before installing the other.
-- Current version: `versionCode = 16`, `versionName = "0.5.0"`; signed release APK is ~2.2 MB. Unit tests: 66 (`testDebugUnitTest`). Lint passes with 0 errors.
+- Current version: `versionCode = 17`, `versionName = "0.5.1"`; signed release APK is ~2.2 MB. Unit tests: 66 (`testDebugUnitTest`). Lint passes with 0 errors.

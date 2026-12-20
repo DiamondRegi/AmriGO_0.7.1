@@ -2,8 +2,10 @@ package dev.aums.blink.ui.auth
 
 import android.app.Activity
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.StartOffset
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
@@ -42,6 +44,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -164,6 +167,30 @@ fun LoginScreen(
     var errorDismissed by remember(state.isSubmitting, error) { mutableStateOf(false) }
     val shownError = error?.takeIf { !errorDismissed }
 
+    // Rejected credentials get one horizontal shake, replayed on every failed attempt.
+    val shake = remember { Animatable(0f) }
+    LaunchedEffect(shownError) {
+        if (shownError == AuthError.INVALID_CREDENTIALS) {
+            shake.snapTo(0f)
+            shake.animateTo(
+                targetValue = 0f,
+                animationSpec = keyframes {
+                    durationMillis = 400
+                    -8f at 40
+                    8f at 90
+                    -6f at 140
+                    6f at 190
+                    -4f at 240
+                    4f at 290
+                    -2f at 340
+                    0f at 400
+                },
+            )
+        } else {
+            shake.snapTo(0f)
+        }
+    }
+
     fun dismissError() {
         if (shownError != null) errorDismissed = true
     }
@@ -239,6 +266,7 @@ fun LoginScreen(
                                 onNext = { passwordFocus.requestFocus() },
                             ),
                             modifier = Modifier.onFocusChanged { usernameFocused = it.isFocused },
+                            horizontalShake = { shake.value },
                         )
 
                         BrandField(
@@ -265,6 +293,7 @@ fun LoginScreen(
                             ),
                             keyboardActions = KeyboardActions(onDone = { submit() }),
                             modifier = Modifier.onFocusChanged { passwordFocused = it.isFocused },
+                            horizontalShake = { shake.value },
                             trailing = {
                                 PasswordVisibilityToggle(
                                     visible = passwordVisible,
@@ -341,6 +370,7 @@ private fun BrandField(
     keyboardOptions: KeyboardOptions,
     keyboardActions: KeyboardActions,
     modifier: Modifier = Modifier,
+    horizontalShake: () -> Float = { 0f },
     visualTransformation: VisualTransformation = VisualTransformation.None,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -353,7 +383,11 @@ private fun BrandField(
         animationSpec = tween(durationMillis = StateChangeMs, easing = StateEase),
         label = "fieldBorder",
     )
-    val borderWidth = if (focused) 2.dp else 1.dp
+    val borderWidth by animateDpAsState(
+        targetValue = if (focused) 2.dp else 1.dp,
+        animationSpec = tween(durationMillis = StateChangeMs, easing = StateEase),
+        label = "fieldBorderWidth",
+    )
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
@@ -366,6 +400,7 @@ private fun BrandField(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
+                .offset { IntOffset(x = horizontalShake().dp.roundToPx(), y = 0) }
                 .clip(FieldShape)
                 .background(AmriGo.SurfaceContainer)
                 .border(borderWidth, borderColor, FieldShape)
