@@ -122,6 +122,12 @@ private val PillShape = RoundedCornerShape(percent = 50)
 private val StateEase = CubicBezierEasing(0.0f, 0.0f, 0.58f, 1.0f)
 private const val StateChangeMs = 120
 
+/** Focused input boxes grow 50dp -> 56dp over 200ms for a smooth size lift. */
+private const val FocusGrowMs = 200
+private val FieldRestingHeight = 50.dp
+private val FieldFocusedHeight = 56.dp
+private val FieldBorderWidth = 1.dp
+
 /** 180ms cubic-bezier(0.2, 0, 0, 1), the toggle-slide transition. */
 private val ToggleEase = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
 private const val ToggleSlideMs = 180
@@ -383,10 +389,10 @@ private fun BrandField(
         animationSpec = tween(durationMillis = StateChangeMs, easing = StateEase),
         label = "fieldBorder",
     )
-    val borderWidth by animateDpAsState(
-        targetValue = if (focused) 2.dp else 1.dp,
-        animationSpec = tween(durationMillis = StateChangeMs, easing = StateEase),
-        label = "fieldBorderWidth",
+    val boxHeight by animateDpAsState(
+        targetValue = if (focused) FieldFocusedHeight else FieldRestingHeight,
+        animationSpec = tween(durationMillis = FocusGrowMs, easing = StateEase),
+        label = "fieldBoxHeight",
     )
 
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -399,11 +405,11 @@ private fun BrandField(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 50.dp)
+                .height(boxHeight)
                 .offset { IntOffset(x = horizontalShake().dp.roundToPx(), y = 0) }
                 .clip(FieldShape)
                 .background(AmriGo.SurfaceContainer)
-                .border(borderWidth, borderColor, FieldShape)
+                .border(FieldBorderWidth, borderColor, FieldShape)
                 .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),

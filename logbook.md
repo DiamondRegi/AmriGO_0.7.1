@@ -171,3 +171,10 @@
 - Tried: Added an `Animatable` offset driven by `LaunchedEffect(shownError)` on `AuthError.INVALID_CREDENTIALS` — a 400ms decaying horizontal shake (0 → ±8dp → ±6dp → ±4dp → ±2dp → 0) applied to both field boxes via the lambda `Modifier.offset` overload, resetting to 0 when the error is dismissed or the fields are edited. Replaced the fixed focus border width with `animateDpAsState` (1dp ↔ 2dp, 120ms ease-out) matching the existing colour transition.
 - Solved: `lintDebug` = 0 errors; signed release APK built and installed over v0.5.0 with data intact (`versionCode 17`, `versionName 0.5.1`). Verified with a temporary preview harness (removed before commit) and 60fps `screenrecord`: the username box left edge oscillates over ~0.4s on the rejected-credentials state, and the border thickness animates 2px → 3px → 4px → 5px → 6px across frames on focus instead of jumping.
 - Next: Commit v0.5.1 and continue the redesign with the next section (Attendance).
+
+## 2026-12-21 (v0.5.2 input box grows smoothly on focus)
+- Planned: On focus, grow the whole input box smoothly — not the outline stroke.
+- Problem / Error: First pass animated the outline thickness (1dp → 2dp, then 3dp); the user clarified they wanted the input box itself to increase in size on focus.
+- Tried: Removed the border-width animation (constant 1dp stroke, colour still animates to pale-teal), and animated the box height with `animateDpAsState` from 50dp resting to 56dp focused over 200ms ease-out; both username and password boxes use the same `BrandField`.
+- Solved: `testDebugUnitTest` 66 tests / 0 failures, `lintDebug` 0 errors; release built and installed over v0.5.1 (`versionCode 18`, `versionName 0.5.2`). On-device check: focused password box is visibly taller (56dp) than the unfocused username box (50dp) with a constant-thickness teal border.
+- Next: Commit v0.5.2 and continue the redesign with the next section (Attendance).
