@@ -178,3 +178,10 @@
 - Tried: Removed the border-width animation (constant 1dp stroke, colour still animates to pale-teal), and animated the box height with `animateDpAsState` from 50dp resting to 56dp focused over 200ms ease-out; both username and password boxes use the same `BrandField`.
 - Solved: `testDebugUnitTest` 66 tests / 0 failures, `lintDebug` 0 errors; release built and installed over v0.5.1 (`versionCode 18`, `versionName 0.5.2`). On-device check: focused password box is visibly taller (56dp) than the unfocused username box (50dp) with a constant-thickness teal border.
 - Next: Commit v0.5.2 and continue the redesign with the next section (Attendance).
+
+## 2026-12-21 (v0.5.3 inline error reveal/unreveal wipe)
+- Planned: Animate inline sign-in errors in with a top-to-bottom reveal and out with a bottom-to-top unreveal.
+- Problem / Error: The error copy appeared and disappeared instantly, so a rejected attempt or cleared message had no motion cue.
+- Tried: Wrapped `InlineFeedback` in `AnimatedVisibility` using `expandVertically(expandFrom = Alignment.Top)` (240ms ease-out) for the reveal and `shrinkVertically(shrinkTowards = Alignment.Top)` (180ms ease-out) for the unreveal; kept the last error so the exit wipe still renders its copy; animated the 12dp gap above the error in parallel and moved the error slot inside the password block so the outer 20dp column spacing does not leave a blank gap when hidden. Applies to every `AuthError` (incorrect credentials, network, session conflict, portal changed, unknown).
+- Solved: `testDebugUnitTest` 66 tests / 0 failures, `lintDebug` 0 errors; release built (`versionCode 19`, `versionName 0.5.3`) and installed over v0.5.2 with data intact. Verified with a temporary debug preview harness (removed before commit) and 30fps `screenrecord`: the error text's visible band grows downward from the top (y 1084→1137 over ~5 frames) on reveal and clips upward from the bottom (y 1137→1098 over ~2-3 frames) on dismiss, with the Remember-me card sliding smoothly and no leftover gap when hidden.
+- Next: Verify v0.5.3 and continue the redesign with the next section (Attendance).

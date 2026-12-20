@@ -1,7 +1,10 @@
 package dev.aums.blink.ui.auth
 
 import android.app.Activity
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.StartOffset
@@ -128,6 +131,11 @@ private val FieldRestingHeight = 50.dp
 private val FieldFocusedHeight = 56.dp
 private val FieldBorderWidth = 1.dp
 
+/** Inline errors wipe in top-to-bottom, and unreveal bottom-to-top when cleared. */
+private const val ErrorRevealMs = 240
+private const val ErrorUnrevealMs = 180
+private val ErrorGap = 12.dp
+
 /** 180ms cubic-bezier(0.2, 0, 0, 1), the toggle-slide transition. */
 private val ToggleEase = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
 private const val ToggleSlideMs = 180
@@ -172,6 +180,21 @@ fun LoginScreen(
     // matching the reference behaviour.
     var errorDismissed by remember(state.isSubmitting, error) { mutableStateOf(false) }
     val shownError = error?.takeIf { !errorDismissed }
+
+    // Keep the last error around so the exit wipe still has copy to render.
+    var lastError by remember { mutableStateOf<AuthError?>(null) }
+    LaunchedEffect(shownError) {
+        if (shownError != null) lastError = shownError
+    }
+
+    val errorGap by animateDpAsState(
+        targetValue = if (shownError != null) ErrorGap else 0.dp,
+        animationSpec = tween(
+            durationMillis = if (shownError != null) ErrorRevealMs else ErrorUnrevealMs,
+            easing = StateEase,
+        ),
+        label = "errorGap",
+    )
 
     // Rejected credentials get one horizontal shake, replayed on every failed attempt.
     val shake = remember { Animatable(0f) }
@@ -275,42 +298,59 @@ fun LoginScreen(
                             horizontalShake = { shake.value },
                         )
 
-                        BrandField(
-                            label = "Password",
-                            value = password,
-                            onValueChange = {
-                                password = it
-                                dismissError()
-                            },
-                            placeholder = "Enter your password",
-                            leadingIcon = R.drawable.ic_lock,
-                            focused = passwordFocused,
-                            invalid = credentialsRejected,
-                            readOnly = isSubmitting,
-                            focusRequester = passwordFocus,
-                            visualTransformation = if (passwordVisible) {
-                                VisualTransformation.None
-                            } else {
-                                PasswordVisualTransformation()
-                            },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Password,
-                                imeAction = ImeAction.Done,
-                            ),
-                            keyboardActions = KeyboardActions(onDone = { submit() }),
-                            modifier = Modifier.onFocusChanged { passwordFocused = it.isFocused },
-                            horizontalShake = { shake.value },
-                            trailing = {
-                                PasswordVisibilityToggle(
-                                    visible = passwordVisible,
-                                    enabled = !isSubmitting,
-                                    onToggle = { passwordVisible = !passwordVisible },
-                                )
-                            },
-                        )
+                        Column {
+                            BrandField(
+                                label = "Password",
+                                value = password,
+                                onValueChange = {
+                                    password = it
+                                    dismissError()
+                                },
+                                placeholder = "Enter your password",
+                                leadingIcon = R.drawable.ic_lock,
+                                focused = passwordFocused,
+                                invalid = credentialsRejected,
+                                readOnly = isSubmitting,
+                                focusRequester = passwordFocus,
+                                visualTransformation = if (passwordVisible) {
+                                    VisualTransformation.None
+                                } else {
+                                    PasswordVisualTransformation()
+                                },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Password,
+                                    imeAction = ImeAction.Done,
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { submit() }),
+                                modifier = Modifier.onFocusChanged { passwordFocused = it.isFocused },
+                                horizontalShake = { shake.value },
+                                trailing = {
+                                    PasswordVisibilityToggle(
+                                        visible = passwordVisible,
+                                        enabled = !isSubmitting,
+                                        onToggle = { passwordVisible = !passwordVisible },
+                                    )
+                                },
+                            )
 
-                        if (shownError != null) {
-                            InlineFeedback(shownError)
+                            Spacer(Modifier.height(errorGap))
+
+                            AnimatedVisibility(
+                                visible = shownError != null,
+                                enter = expandVertically(
+                                    animationSpec = tween(ErrorRevealMs, easing = StateEase),
+                                    expandFrom = Alignment.Top,
+                                ),
+                                exit = shrinkVertically(
+                                    animationSpec = tween(ErrorUnrevealMs, easing = StateEase),
+                                    shrinkTowards = Alignment.Top,
+                                ),
+                            ) {
+                                val feedback = shownError ?: lastError
+                                if (feedback != null) {
+                                    InlineFeedback(feedback)
+                                }
+                            }
                         }
 
                         RememberCard(
