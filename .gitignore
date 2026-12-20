@@ -19,3 +19,9 @@ captures/
 
 # Kotlin
 .kotlin/
+
+# Design references and review captures (never committed)
+screens/
+screenshots/
+icon.jpg
+icon.png

@@ -140,7 +140,7 @@ private fun BlinkTopBar() {
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "AUMS Blink",
+                        text = "AmriGO",
                         style = MaterialTheme.typography.titleLarge,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

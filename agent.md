@@ -136,8 +136,9 @@ Rules:
 
 ## Conventions
 
-- **App name:** `AUMS Blink` (neutral, unofficial — no official Amrita branding)
-- **Package / applicationId:** `dev.aums.blink`
+- **App name:** `AmriGO` (display name and launcher label; still unofficial — no official Amrita branding or logo)
+- **Package / applicationId:** `dev.aums.blink` (kept for update compatibility; only the display name changed)
+- **Brand surface:** AmriGO ink ground (`#0C1215`), pale-teal primary (`#A6CAD3`), bone text (`#E8E3D7`), Space Grotesk display + Manrope body (bundled OFL fonts) live in `ui/theme/AmriGoTheme.kt`. Scoped to the auth screens for now; the rest of the app migrates screen by screen.
 - Kotlin style: standard Kotlin conventions, 4-space indentation.
 - Naming: `AttendanceRepository`, `MarksRepository`, `AuthRepository`, `PortalApi`, etc.
 - Keep portal HTML selectors/actions in named constants.
@@ -162,7 +163,8 @@ Format:
 
 - `app/src/main/java/dev/aums/blink/MainActivity.kt` — entry point, Compose root, and session-scoped ViewModel store wiring
 - `app/src/main/java/dev/aums/blink/BlinkApplication.kt` — owns the app-wide DB, auth repository, caches, and shared attendance/photo/marks/grades/sites API/repository factories
-- `app/src/main/java/dev/aums/blink/ui/` — Compose theme, auth gate, login screen, attendance/marks/settings screens, app shell, and `SessionViewModelStore`
+- `app/src/main/java/dev/aums/blink/ui/` — Compose theme, auth gate, AmriGO login screen (all six Stitch states), attendance/marks/settings screens, app shell, and `SessionViewModelStore`
+- `app/src/main/java/dev/aums/blink/ui/theme/AmriGoTheme.kt` — AmriGO brand colours, type scale, and bundled fonts used by the auth surface
 - `app/src/main/java/dev/aums/blink/data/auth/` — CAS endpoints, login HTML parser, auth client, repository, ViewModel
 - `app/src/main/java/dev/aums/blink/data/secure/` — Android Keystore encryption, saved credentials, encrypted cookie jar
 - `app/src/main/java/dev/aums/blink/data/attendance/` — attendance endpoints, HTML parser, OkHttp API, cache-first repository, ViewModel
@@ -174,7 +176,7 @@ Format:
 - `app/src/main/java/dev/aums/blink/ui/sites/` — native Compose Sites tab, resources browser, assignment details/submission flow
 - `app/src/main/java/dev/aums/blink/data/cache/` — Room database (v6), attendance/marks/grades/profile/photo/sites entities and DAOs, cache mapping, migrations
 - `app/schemas/` — exported Room schemas v1–v6 (committed for future migrations)
-- `app/src/main/res/` — manifest resources, adaptive icon, theme, backup rules, FileProvider `xml/file_paths.xml`
+- `app/src/main/res/` — manifest resources, adaptive launcher icon (AmriGO tree emblem from `icon.png` on an ink radial ground), bundled `font/` (Space Grotesk, Manrope), theme, backup rules, FileProvider `xml/file_paths.xml`
 - `gradle/libs.versions.toml` — all dependency and plugin versions
 - v0.1 and v0.2 (Sites) implementation are complete; remaining work is device install verification and distribution (share the signed release APK with classmates; keep the local signing keystore for future updates)
 
@@ -199,4 +201,4 @@ Release signing (local only, never commit):
 - Both match `.gitignore` (`keystore.properties`, `*.jks`). Back up the keystore and passwords safely; every future update for installed classmates must be signed with the same key.
 - Without `keystore.properties`, `app/build.gradle.kts` still configures `release` (R8 + resource shrinking) but leaves it unsigned. With the local file, `assembleRelease` produces the signed `app/build/outputs/apk/release/app-release.apk` (currently ~1.7 MB). Verify with `"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk`.
 - Release builds enable R8 minification and resource shrinking; debug builds use the default debug key. Debug and release installs cannot replace each other, so uninstall one before installing the other.
-- Current version: `versionCode = 15`, `versionName = "0.4.0"`; signed release APK is ~1.8 MB. Unit tests: 66 (`testDebugUnitTest`). Lint passes with 0 errors.
+- Current version: `versionCode = 16`, `versionName = "0.5.0"`; signed release APK is ~2.2 MB. Unit tests: 66 (`testDebugUnitTest`). Lint passes with 0 errors.

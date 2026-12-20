@@ -51,6 +51,7 @@ The app works around the slowness of the legacy portal by:
 - App authenticates through the AUMS CAS login flow.
 - App saves credentials encrypted on-device for auto-login (user can opt out via "Remember me" toggle).
 - App shows clear error messages for wrong credentials, network failure, portal change, and session conflicts.
+- Sign-in uses the AmriGO brand surface (ink ground, pale-teal primary, Space Grotesk display + Manrope body) and covers the default, username-focused, password-visible, signing-in, incorrect-credentials, and portal-unreachable states.
 
 ### FR-2 Session management
 - App stores session cookies and reuses them while valid.
@@ -130,7 +131,7 @@ The app works around the slowness of the legacy portal by:
 - Errors should be actionable, not crash the app.
 
 ### NFR-4 Usability
-- Simple Material 3 UI.
+- Native Compose UI on the AmriGO brand surface (Material 3 components).
 - Clear loading states, error states, and refresh controls.
 - No dead ends: every error screen has retry or back option.
 

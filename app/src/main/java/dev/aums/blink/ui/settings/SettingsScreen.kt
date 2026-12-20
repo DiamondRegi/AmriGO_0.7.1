@@ -556,7 +556,7 @@ private fun AboutCard() {
     SettingsPanel {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = "AUMS Blink",
+                text = "AmriGO",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
