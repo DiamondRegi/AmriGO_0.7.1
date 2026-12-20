@@ -3,4 +3,10 @@
     <cache-path
         name="sites_files"
         path="sites_files/" />
+    <external-files-path
+        name="site_downloads_external"
+        path="Download/AUMS/" />
+    <files-path
+        name="site_downloads_internal"
+        path="AUMS/" />
 </paths>

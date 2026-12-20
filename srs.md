@@ -25,7 +25,7 @@ The app works around the slowness of the legacy portal by:
 - Attendance summary grouped by semester and course
 - Marks view grouped by semester, with a Marks | Grades toggle and a dedicated View Grades report for the selected semester
 - Sites section (fourth bottom tab) grouped by academic term and course site
-- Course Resources: browse folders and download/open PPT, PDF, and other course files
+- Course Resources: browse folders and download/open PPT, PDF, and other course files into a persistent AUMS/<course code>/ folder
 - Course Assignments: view assignment details and attachments, upload submission files, save drafts, and submit assignments
 - Local cache for offline/fast display, including sites, resources, assignments, attachments, and profile photo
 - Manual refresh (pull to refresh)
@@ -90,14 +90,15 @@ The app works around the slowness of the legacy portal by:
 - Show logged-in student name and roll number (from portal).
 - Show the student profile photo fetched from the AUMS portal and cached per account, with a fallback icon when unavailable.
 - Toggle auto-login / remember me.
-- Clear cache (includes downloaded/previewed site files).
+- Choose where Sites downloads are saved (default `Internal storage/Download/AUMS/<course code>/`, or a folder picked in Settings under `<chosen>/<course code>/`).
+- Clear cache (includes temporary previewed/picked site files, but keeps saved AUMS downloads).
 - Log out.
 - Show app version and "unofficial app" notice.
 
 ### FR-7 Sites
 - Fourth bottom tab **Sites** shows course sites grouped by academic term; the follower-only Home/workspace entry and the `OTHER` term are hidden.
 - Each site opens a course page with a pinned **Resources** / **Assignments** switcher always available (does not wait for tool discovery); **Resources** begins loading immediately in parallel with tool discovery.
-- **Resources** lists folders and files from the site content directory; folders can be opened and files can be downloaded and opened in a viewer on tap.
+- **Resources** lists folders and files from the site content directory; folders can be opened and file taps save the file to `AUMS/<course code>/` (or the chosen folder under `<course code>/`) and open it in a viewer. Repeated taps on an already-downloaded file open the saved local copy without re-downloading; files persist in shared storage across sessions, cache clears, and logout.
 - **Assignments** lists assignments with status, open date, and due date; each opens a detail page with summary, instructions, additional resources, uploaded submission attachments, and any text submission area.
 - Assignment submission supports choosing upload files (up to 5 files, 25 MB each), previewing/removing them, hiding saved draft attachments locally like the portal's Remove link, saving the draft with those removals and any replacement uploads on the first **Submit** tap, and confirming final submission through an in-app dialog on the second **Final Submit** tap.
 - Portal error/confirmation banners are surfaced clearly, and cached data is shown immediately then refreshed.
@@ -172,7 +173,7 @@ The app works around the slowness of the legacy portal by:
 - Submission (Sakai dispatch): first **Submit** saves a draft via multipart POST with `option=save` after uploading pending files (`sakai_action=doAttachUpload`, file part `upload`, hidden fields) and applying any staged saved-attachment removals; once armed, tapping **Final Submit** opens an in-app confirmation dialog, then accepting renders the Sakai confirmation page (`option=confirm`, `.sak-banner-warn`) and POSTs the confirmation form with `option=post`. `sakai_action=doAttachUpload` uploads without final submission.
 - Attachment removal: saved draft attachments expose Sakai's Remove control (`ASN.doStudentViewSubmissionAction('addSubmissionForm', 'removeAttachment', '<id>', ...)`); the app extracts the attachment id from the row. Tapping Remove hides that row in the current editing session like the portal's Remove link and disarms final confirmation. The next **Submit** uploads pending files, POSTs the current form with `option=removeAttachment` and `currentAttachment=<id>` for each hidden attachment (which only updates Sakai's tool session), then POSTs `option=save` with the current draft text to persist the removal, and refreshes the detail. Because Sakai rejects saving an attachment-only draft with zero attachments (`youmust1` / "You must attach at least one document before submission"), saving with no replacement or remaining attachment is rejected with a clear in-app message. Pending files chosen before the draft is saved can also be removed locally with the X button.
 - Error banners `.sak-banner-error` / `.alertMessage` are surfaced; known placeholder/modal banners are ignored.
-- Files downloaded for preview/open are cached under the app cache `sites_files/` directory and shared read-only via `FileProvider`.
+- Files opened from Resources/Assignments are saved by `SiteDownloadStore` under `Internal storage/Download/AUMS/<course code>/` via MediaStore on Android 10+ (or app external storage on Android 8/9), or under a persisted SAF tree folder chosen in Settings with `<course code>/` appended. The app checks that folder for the same filename before any portal download and opens the existing file instead. Picked-attachment previews remain temporary files under app cache `sites_files/` shared via `FileProvider`.
 
 ### 6.5 Dependencies
 - Network: HTTPS to `aumsam.amrita.edu`
@@ -215,9 +216,9 @@ The app works around the slowness of the legacy portal by:
 - Turning off network shows cached data with an offline/error hint.
 - Logout clears credentials, cookies, and cached data.
 - Sites shows course sites grouped by term and hides Home/OTHER.
-- Resources lists and opens downloadable course files.
+- Resources lists and opens downloadable course files, saving them in AUMS/<course code>/ (or the Settings-chosen folder) and reopening existing downloads without another fetch.
 - Assignments list, detail, draft save, two-step Submit confirmation, and upload flow work through the portal endpoints.
-- Sites cache is account-scoped and cleared on logout/clear cache.
+- Sites cache is account-scoped and cleared on logout/clear cache; saved AUMS downloads remain as user files in shared storage.
 - Signed release APK installs and runs on a normal Android phone.
 
 ## 11. Future Roadmap (not v0.2)

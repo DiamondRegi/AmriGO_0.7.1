@@ -16,6 +16,7 @@ import dev.aums.blink.data.marks.MarksRepository
 import dev.aums.blink.data.profile.StudentPhotoApi
 import dev.aums.blink.data.profile.StudentPhotoRepository
 import dev.aums.blink.data.profile.StudentProfile
+import dev.aums.blink.data.sites.SiteDownloadStore
 import dev.aums.blink.data.sites.SiteFileStore
 import dev.aums.blink.data.sites.SitesApi
 import dev.aums.blink.data.sites.SitesRepository
@@ -44,9 +45,18 @@ class BlinkApplication : Application() {
         SitesCache(database.sitesDao())
     }
 
-    /** Downloaded/previewed site files live in app cache and are cleared with caches. */
+    /** Temporary preview files for picked attachments, cleared with caches. */
     val siteFileStore: SiteFileStore by lazy {
         SiteFileStore(cacheDir)
+    }
+
+    /**
+     * Persistent downloads shared with the device's file managers:
+     * `Internal storage/Download/AUMS/<course code>/` by default, or the folder
+     * chosen in Settings. Already-downloaded files open without re-downloading.
+     */
+    val siteDownloadStore: SiteDownloadStore by lazy {
+        SiteDownloadStore(this)
     }
 
     val authRepository: AuthRepository by lazy {
@@ -66,6 +76,8 @@ class BlinkApplication : Application() {
         marksCache.clearAll()
         gradesCache.clearAll()
         sitesCache.clearAll()
+        // Only temporary preview/picked copies are cleared; files saved under
+        // the user's AUMS download folder stay on the device.
         siteFileStore.clearAll()
     }
 

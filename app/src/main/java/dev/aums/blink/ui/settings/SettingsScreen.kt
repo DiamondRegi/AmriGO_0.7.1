@@ -1,6 +1,9 @@
 package dev.aums.blink.ui.settings
 
 import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -82,8 +85,15 @@ fun SettingsScreen(
     onClearAutoLoginError: () -> Unit,
     onClearCache: () -> Unit,
     onPhotoNeeded: () -> Unit,
+    onSelectDownloadFolder: (Uri) -> Unit,
+    onUseDefaultDownloadFolder: () -> Unit,
 ) {
     var showEnableDialog by rememberSaveable { mutableStateOf(false) }
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) onSelectDownloadFolder(uri)
+    }
 
     LaunchedEffect(Unit) { onPhotoNeeded() }
 
@@ -137,6 +147,13 @@ fun SettingsScreen(
         CacheCard(
             state = state,
             onClearCache = onClearCache,
+        )
+
+        Spacer(Modifier.height(16.dp))
+        DownloadLocationCard(
+            state = state,
+            onChooseFolder = { folderPicker.launch(null) },
+            onUseDefault = onUseDefaultDownloadFolder,
         )
 
         Spacer(Modifier.height(16.dp))
@@ -438,6 +455,96 @@ private fun CacheCard(
                     text = "Cache cleared. Data refreshes in the background.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadLocationCard(
+    state: SettingsUiState,
+    onChooseFolder: () -> Unit,
+    onUseDefault: () -> Unit,
+) {
+    val location = state.downloadLocation
+    SettingsPanel {
+        Text(
+            text = "Site downloads",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            text = "Files opened from Sites are saved in a course-code folder here. Opening the same file again uses the saved copy instead of downloading it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                Text(
+                    text = "SAVE TO",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = location?.label ?: "Internal storage/Download/AUMS",
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "…/<course code>/<file name>",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (location != null && !location.available) {
+            Spacer(Modifier.height(10.dp))
+            ErrorNote(
+                text = "This folder is no longer available. Choose it again or use the default.",
+            )
+        }
+        if (state.downloadLocationError != null) {
+            Spacer(Modifier.height(10.dp))
+            ErrorNote(text = state.downloadLocationError)
+        }
+        Spacer(Modifier.height(14.dp))
+        OutlinedButton(
+            onClick = onChooseFolder,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(46.dp),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+        ) {
+            Text(
+                text = if (location?.isCustom == true) "Change folder" else "Choose folder",
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        if (location?.isCustom == true) {
+            Spacer(Modifier.height(4.dp))
+            TextButton(
+                onClick = onUseDefault,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "Use default folder",
+                    style = MaterialTheme.typography.labelLarge,
                 )
             }
         }

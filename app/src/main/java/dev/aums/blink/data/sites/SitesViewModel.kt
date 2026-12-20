@@ -25,7 +25,8 @@ data class PendingSiteFile(
 
 data class SiteFileOpenRequest(
     val id: Long,
-    val path: String,
+    /** A content URI in shared/SAF storage, or a cache file path for previews. */
+    val uri: String,
     val mimeType: String,
     val name: String,
 )
@@ -90,12 +91,14 @@ fun sitesErrorMessage(error: SitesError, detail: String? = null): String =
 /**
  * Sites state holder: cache-first course sites, resource folders, assignment
  * lists/details, and the two-tap Submit flow (first save draft, second submit).
- * Downloads and picked files are staged in [SiteFileStore] so the UI can open
- * them with device viewers through a FileProvider.
+ * Downloads are saved by [SiteDownloadStore] in the AUMS/<course code> folder
+ * (or the folder chosen in Settings) and reopened from there on later taps;
+ * picked attachments are staged in [SiteFileStore] for preview only.
  */
 class SitesViewModel(
     private val repository: SitesRepository,
     private val fileStore: SiteFileStore,
+    private val downloadStore: SiteDownloadStore,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SitesUiState())
@@ -929,39 +932,57 @@ class SitesViewModel(
 
     // --- File opening -------------------------------------------------------
 
-    fun openFile(url: String) {
+    fun openFile(url: String, name: String) {
         val state = _state.value
         if (state.isDownloadingUrl != null) return
+        val courseCode = state.selectedSite?.courseCode.orEmpty()
+        val requestedName = name
+            .ifBlank { url.substringAfterLast('/').substringBefore('?') }
+            .ifBlank { "file" }
         fileJob?.cancel()
         _state.update { it.copy(isDownloadingUrl = url, fileError = null) }
         fileJob = viewModelScope.launch {
             try {
+                val location = runCatching { downloadStore.currentLocation() }.getOrNull()
+                if (location != null && !location.available) {
+                    _state.update {
+                        it.copy(
+                            isDownloadingUrl = null,
+                            fileError =
+                                "Your chosen download folder is no longer available. " +
+                                    "Choose it again in Settings or use the default folder.",
+                        )
+                    }
+                    return@launch
+                }
+
+                // Reuse an earlier download instead of asking the portal again.
+                val existing = runCatching {
+                    downloadStore.findExisting(courseCode, requestedName)
+                }.getOrNull()
+                if (existing != null) {
+                    deliverFile(existing.uri, existing.mimeType, existing.name)
+                    return@launch
+                }
+
                 when (val result = repository.download(url)) {
                     is SitesSyncResult.Success -> {
                         val binary = result.value
-                        val path = fileStore.save(binary.name, binary.bytes)
-                        if (path == null) {
-                            _state.update {
-                                it.copy(
-                                    isDownloadingUrl = null,
-                                    fileError = "Couldn't save this file on the device.",
-                                )
-                            }
-                        } else {
-                            val openId = ++nextOpenId
-                            _state.update {
-                                it.copy(
-                                    isDownloadingUrl = null,
-                                    fileToOpen = SiteFileOpenRequest(
-                                        id = openId,
-                                        path = path,
-                                        mimeType = binary.mimeType.ifBlank {
-                                            "application/octet-stream"
-                                        },
-                                        name = binary.name,
-                                    ),
-                                )
-                            }
+                        when (
+                            val saved = downloadStore.saveFile(
+                                courseCode = courseCode,
+                                fileName = binary.name,
+                                mimeType = binary.mimeType,
+                                bytes = binary.bytes,
+                            )
+                        ) {
+                            is SaveSiteFileResult.Saved ->
+                                deliverFile(saved.file.uri, saved.file.mimeType, saved.file.name)
+
+                            is SaveSiteFileResult.Failure ->
+                                _state.update {
+                                    it.copy(isDownloadingUrl = null, fileError = saved.message)
+                                }
                         }
                     }
 
@@ -987,6 +1008,22 @@ class SitesViewModel(
         }
     }
 
+    private fun deliverFile(uri: String, mimeType: String, name: String) {
+        val openId = ++nextOpenId
+        _state.update {
+            it.copy(
+                isDownloadingUrl = null,
+                fileError = null,
+                fileToOpen = SiteFileOpenRequest(
+                    id = openId,
+                    uri = uri,
+                    mimeType = mimeType.ifBlank { "application/octet-stream" },
+                    name = name,
+                ),
+            )
+        }
+    }
+
     fun openPendingFile(id: String) {
         val file = _state.value.pendingFiles.firstOrNull { it.id == id } ?: return
         if (_state.value.isDownloadingUrl != null) return
@@ -1009,7 +1046,7 @@ class SitesViewModel(
                             isDownloadingUrl = null,
                             fileToOpen = SiteFileOpenRequest(
                                 id = openId,
-                                path = path,
+                                uri = path,
                                 mimeType = file.mimeType ?: "application/octet-stream",
                                 name = file.name,
                             ),
@@ -1073,11 +1110,12 @@ class SitesViewModel(
     class Factory(
         private val repository: SitesRepository,
         private val fileStore: SiteFileStore,
+        private val downloadStore: SiteDownloadStore,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(SitesViewModel::class.java)) {
-                return SitesViewModel(repository, fileStore) as T
+                return SitesViewModel(repository, fileStore, downloadStore) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

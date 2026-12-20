@@ -112,7 +112,7 @@ data class SitesActions(
     val removePendingFile: (String) -> Unit,
     val removeSubmittedAttachment: (SiteAttachment) -> Unit,
     val submitStep: () -> Unit,
-    val openFile: (String) -> Unit,
+    val openFile: (String, String) -> Unit,
     val openPendingFile: (String) -> Unit,
     val onFileOpenHandled: (Long, Boolean) -> Unit,
     val reportFileError: (String) -> Unit,
@@ -214,11 +214,16 @@ fun SitesScreen(
     LaunchedEffect(state.fileToOpen?.id) {
         val request = state.fileToOpen ?: return@LaunchedEffect
         val opened = runCatching {
-            val uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.files",
-                File(request.path),
-            )
+            val raw = request.uri
+            val uri = if (raw.startsWith("content://") || raw.startsWith("file://")) {
+                Uri.parse(raw)
+            } else {
+                FileProvider.getUriForFile(
+                    context,
+                    "${context.packageName}.files",
+                    File(raw),
+                )
+            }
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, request.mimeType.ifBlank { "application/octet-stream" })
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -749,7 +754,7 @@ private fun LazyListScope.resourcesItems(
                     if (entry.isFolder) {
                         actions.openFolder(entry)
                     } else {
-                        actions.openFile(entry.url)
+                        actions.openFile(entry.url, entry.name)
                     }
                 },
             )
@@ -1423,7 +1428,7 @@ private fun AttachmentsCard(
     enabled: Boolean,
     canRemove: Boolean = false,
     emptyMessage: String? = null,
-    onOpen: (String) -> Unit,
+    onOpen: (String, String) -> Unit,
     onRemove: ((SiteAttachment) -> Unit)? = null,
 ) {
     SectionCard(title = title) {
@@ -1445,7 +1450,7 @@ private fun AttachmentsCard(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .clickable(enabled = enabled && !downloading) {
-                            onOpen(attachment.url)
+                            onOpen(attachment.url, attachment.name)
                         }
                         .padding(vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,

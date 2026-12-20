@@ -97,6 +97,7 @@ class MainActivity : ComponentActivity() {
                                 SitesViewModel.Factory(
                                     repository = app.sitesRepository(username),
                                     fileStore = app.siteFileStore,
+                                    downloadStore = app.siteDownloadStore,
                                 )
                             }
                             val sitesViewModel: SitesViewModel = viewModel(
@@ -139,6 +140,7 @@ class MainActivity : ComponentActivity() {
                                     profileFlow = app.observeStudentProfile(username),
                                     photoFlow = app.observeStudentPhoto(username),
                                     refreshPhoto = photoRepository::refresh,
+                                    downloadStore = app.siteDownloadStore,
                                     onClearCache = {
                                         app.clearCaches()
                                         attendanceViewModel.refresh()
@@ -188,6 +190,9 @@ class MainActivity : ComponentActivity() {
                                             settingsViewModel::clearAutoLoginError,
                                         onClearCache = settingsViewModel::clearCache,
                                         onPhotoNeeded = settingsViewModel::ensurePhoto,
+                                        onSelectDownloadFolder = settingsViewModel::selectDownloadFolder,
+                                        onUseDefaultDownloadFolder =
+                                            settingsViewModel::useDefaultDownloadFolder,
                                     )
                                 },
                             )

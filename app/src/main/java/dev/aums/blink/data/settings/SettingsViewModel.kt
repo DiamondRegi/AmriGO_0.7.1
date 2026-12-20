@@ -1,11 +1,14 @@
 package dev.aums.blink.data.settings
 
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import dev.aums.blink.data.auth.AuthRepository
 import dev.aums.blink.data.auth.LoginResult
 import dev.aums.blink.data.profile.StudentProfile
+import dev.aums.blink.data.sites.SiteDownloadLocation
+import dev.aums.blink.data.sites.SiteDownloadStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,21 +25,29 @@ data class SettingsUiState(
     val autoLoginError: String? = null,
     val isClearingCache: Boolean = false,
     val cacheCleared: Boolean = false,
+    val downloadLocation: SiteDownloadLocation? = null,
+    val downloadLocationError: String? = null,
 )
 
 /**
  * Settings state holder: profile read from the cached portal header, auto-login
- * toggle backed by encrypted credentials, and the local-cache clear action.
+ * toggle backed by encrypted credentials, the local-cache clear action, and
+ * the Sites download folder choice.
  */
 class SettingsViewModel(
     private val authRepository: AuthRepository,
     profileFlow: Flow<StudentProfile?>,
     photoFlow: Flow<ByteArray?>,
     private val refreshPhoto: suspend () -> Unit,
+    private val downloadStore: SiteDownloadStore,
     private val onClearCache: suspend () -> Unit,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(SettingsUiState())
+    private val _state = MutableStateFlow(
+        SettingsUiState(
+            downloadLocation = runCatching { downloadStore.currentLocation() }.getOrNull(),
+        ),
+    )
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
 
     private var photoRefreshRunning = false
@@ -169,11 +180,38 @@ class SettingsViewModel(
         }
     }
 
+    fun selectDownloadFolder(treeUri: Uri) {
+        val saved = runCatching { downloadStore.setCustomLocation(treeUri) }.getOrDefault(false)
+        val location = runCatching { downloadStore.currentLocation() }.getOrNull()
+        _state.update {
+            it.copy(
+                downloadLocation = location ?: it.downloadLocation,
+                downloadLocationError = if (saved) {
+                    null
+                } else {
+                    "Couldn't use that folder. Choose another folder or use the default."
+                },
+            )
+        }
+    }
+
+    fun useDefaultDownloadFolder() {
+        runCatching { downloadStore.useDefaultLocation() }
+        val location = runCatching { downloadStore.currentLocation() }.getOrNull()
+        _state.update {
+            it.copy(
+                downloadLocation = location ?: it.downloadLocation,
+                downloadLocationError = null,
+            )
+        }
+    }
+
     class Factory(
         private val authRepository: AuthRepository,
         private val profileFlow: Flow<StudentProfile?>,
         private val photoFlow: Flow<ByteArray?>,
         private val refreshPhoto: suspend () -> Unit,
+        private val downloadStore: SiteDownloadStore,
         private val onClearCache: suspend () -> Unit,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -184,6 +222,7 @@ class SettingsViewModel(
                     profileFlow = profileFlow,
                     photoFlow = photoFlow,
                     refreshPhoto = refreshPhoto,
+                    downloadStore = downloadStore,
                     onClearCache = onClearCache,
                 ) as T
             }
