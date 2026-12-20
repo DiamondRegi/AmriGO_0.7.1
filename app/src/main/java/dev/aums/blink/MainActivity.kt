@@ -82,7 +82,10 @@ class MainActivity : ComponentActivity() {
                                 attendanceViewModel.state.collectAsStateWithLifecycle()
 
                             val marksFactory = remember(username) {
-                                MarksViewModel.Factory(app.marksRepository(username))
+                                MarksViewModel.Factory(
+                                    repository = app.marksRepository(username),
+                                    gradesRepository = app.gradesRepository(username),
+                                )
                             }
                             val marksViewModel: MarksViewModel = viewModel(
                                 key = "marks:$username",
@@ -139,7 +142,7 @@ class MainActivity : ComponentActivity() {
                                     onClearCache = {
                                         app.clearCaches()
                                         attendanceViewModel.refresh()
-                                        marksViewModel.refresh()
+                                        marksViewModel.onCacheCleared()
                                         sitesViewModel.onCacheCleared()
                                         photoRepository.refresh()
                                     },
@@ -164,6 +167,7 @@ class MainActivity : ComponentActivity() {
                                     MarksScreen(
                                         state = marksState,
                                         onSelectSemester = marksViewModel::selectSemester,
+                                        onSelectSection = marksViewModel::selectSection,
                                         onRefresh = marksViewModel::refresh,
                                     )
                                 },

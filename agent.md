@@ -9,7 +9,8 @@ A fast, native Android app for the Amrita AUMS portal, built for students.
 **v0.2 scope:**
 - Secure login with encrypted auto-login
 - Attendance summary by semester (published semesters only)
-- Marks by semester (published semesters plus the next upcoming one)
+- Marks and Grades by semester (published semesters plus the next upcoming one)
+- Grades view inside the Marks section, using the portal's View Grades report
 - Sites tab (fourth bottom tab) grouped by academic term and course site
 - Course Resources: folder browsing, file download/preview (PPT, PDF, etc.)
 - Course Assignments: details, attachments, text/file submission, two-tap draft then final submit
@@ -49,9 +50,10 @@ Rules:
 - **Assignment submission semantics:** First **Submit** tap saves a draft (`option=save`), uploading pending files first via Sakai `doAttachUpload` and applying any saved attachments hidden with the Remove button; once armed, **Final Submit** opens an in-app confirmation dialog, then renders the confirmation page (`option=confirm`) and POSTs the confirmation form with `option=post` to finalize. Never perform live final-submit testing without explicit user intent; `SitesApi.commit` does not auto-retry mutations to avoid duplicate uploads/submissions.
 - Only call the endpoints needed. Navigation menus are never rendered; the portal home page is fetched once per sign-in only to read the per-person token for the profile photo.
 - Isolate all portal URLs, form actions, and HTML parsing in one API/data layer so portal changes are easy to fix.
-- **Cache scoping:** Room cache is keyed by normalized username (`trim().lowercase()`). Logout clears the Room database tables, encrypted credentials/cookies, `sites_files/`, and the signed-in ViewModels (`SessionViewModelStore`); Settings > Clear cache clears the Room cache and `sites_files/` and refreshes attendance, marks, and Sites.
+- **Cache scoping:** Room cache is keyed by normalized username (`trim().lowercase()`). Logout clears the Room database tables, encrypted credentials/cookies, `sites_files/`, and the signed-in ViewModels (`SessionViewModelStore`); Settings > Clear cache clears the Room cache and `sites_files/` and refreshes attendance, marks, grades, and Sites.
 - **Semester selectors:** Attendance shows only semesters with published attendance (`course_count > 0`). Marks shows portal options through one semester after the latest published one (or the first option when none are published), using cached `componentCount`; empty next semesters can be selected and show “No marks published for this semester”. Never hardcode semester IDs or counts.
-- **Marks UI:** Course cards show reported scores plus a not-published note only — blank exams are not counted in a “waiting for marks” line. Score tiles on course cards open Compare for that exam; course-detail exam rows are read-only (no tap action, no compare icon). Compare’s exam chooser is one horizontally scrollable chip row (never a wrapping grid).
+- **Marks UI:** A Marks | Grades toggle sits under the semester picker; both views use the same selected semester. Marks course cards show reported scores plus a not-published note only — blank exams are not counted in a “waiting for marks” line. Score tiles on course cards open Compare for that exam; course-detail exam rows are read-only (no tap action, no compare icon). Compare’s exam chooser is one horizontally scrollable chip row (never a wrapping grid).
+- **Grades UI:** Dedicated View Grades report in the Marks visual style (same picker/toggle, hairline panels, typography, and pull-to-refresh): one course card per row with course code, name, type/term meta, and a grade tile, or a clear “Result not published” empty state when the portal reports no results. Cached per account and semester in Room (`grades_reports`, `grades_entries`).
 - **Session expiry:** Data APIs ask `AuthRepository.currentHttpClient()` on every call. One transparent `renewSession()` attempt handles expired sessions; explicit `reportSessionConflict()` signs out with the conflict message.
 - **Settings profile:** The student name, roll number, and program/branch are parsed from the attendance summary page header and cached per account so Settings works offline. The profile photo is fetched separately from the portal dashboard's `viewStudentPhoto()` script token and the `FileUploadServlet` photo action, then cached per account in Room (`student_photos`) and shown in the Settings account avatar with a person-icon fallback (and a small spinner while loading). Failed photo refreshes keep the cached photo; opening Settings retries if no photo has loaded yet; a portal “no photo” answer clears it. The stored password is never displayed or prefilled; enabling auto-login re-verifies the password with a fresh portal login before saving.
 
@@ -100,7 +102,11 @@ Rules:
   - Mark report table: header row `Exam Name | Academic Period | Exam Type | <course code>...`; following rows are exam components (e.g. Assignment, Class test I, Midterm evaluation) with period, type (`Regular`), then one value per course. Cells may be empty, numeric (`10.0`), or `NP` (Not Published). A semester with no data returns the page/header with no mark rows and the `NP: Not Published` legend.
   - A single POST with `htmlPageTopContainer_action=UMS-EVAL_STUDMARKVIEW_SELSEM_SCREEN` works as a probe without the init GET; its result sets `componentCount` for selector visibility.
   - Semester visibility: compute from cached portal option order and `componentCount > 0`, e.g. Sem 1 published, Sem 2 & 3 not → show Sem 1 and Sem 2, hide Sem 3; nothing published → show only the first option. Attendance never uses this rule.
-  - Separate View Grades page exists at `/aums/Jsp/StudentGrade/StudentPerformanceWithSurvey.jsp?action=UMS-EVAL_STUDPERFORMSURVEY_INIT_SCREEN&isMenu=true`; not part of current scope.
+  - **Grades:** separate View Grades page at `/aums/Jsp/StudentGrade/StudentPerformanceWithSurvey.jsp?action=UMS-EVAL_STUDPERFORMSURVEY_INIT_SCREEN&isMenu=true`.
+    - Semester select is a POST to the same URL with `Page_refIndex_hidden=1`, `htmlPageTopContainer_action=UMS-EVAL_STUDPERFORMSURVEY_CHANGESEM_SCREEN`, `htmlPageTopContainer_selectStep=<semesterId>`, `htmlPageTopContainer_status=`, `htmlPageTopContainer_notify=I`.
+    - Observed semester IDs `590`–`597` = semesters 1–8, `857` = semester 9 (`0` = Select). Posted response URL appends `&pagePostSerialID=N`.
+    - Grade table inside `<div data-transform="none" id="Grades">`: `<TABLE>` with header `Sem | Course Code | Course Name | Academic Term Period | Type | Grade`. Header markup can be malformed (`<b>Course Name<b>`, stray `</SPAN>`), so parse with Jsoup and tolerate bad markup. Ignore nested layout tables.
+    - Hidden `htmlPageTopContainer_status` carries the empty-state message (`Result Not Published.`); a no-data semester returns only the header row / empty grades container. Treat no-data status or zero parsed rows as an empty report, not a parser failure.
 - **Sites (Sakai):**
   - After CAS login, `GET /portal/login` establishes the portal session and redirects to `/portal`.
   - Sites list: `GET /portal` parsed as `.fav-sites-term` blocks containing `h3.favorites-term-header` and `ul.favoriteSiteList .fav-sites-entry`. Site links are `.fav-title a` (`title` attr and `/portal/site/{siteId}` href). Skip `Home`/`my-workspace` entries and the `OTHER` term. Course code is the last dot segment of the site title when available (e.g. `B.Tech..2026.R.AIE.2.26AIE111` → `26AIE111`); sites without one (e.g. Institutional Survey) are still listed. UI displays `CourseSite.displayTitle`, which is the course code alone for course sites (hiding the `B.Tech..2026.R.AIE.2.` prefix) and the full title otherwise. Term groups are ordered newest-first by starting year with Summer → Even → Odd within a year, so `2026-2027 Even Semester` appears before `2026-2027 Odd Semester`; both parser output and cache reads apply `SiteTermOrder`.
@@ -154,18 +160,19 @@ Format:
 ## Project layout
 
 - `app/src/main/java/dev/aums/blink/MainActivity.kt` — entry point, Compose root, and session-scoped ViewModel store wiring
-- `app/src/main/java/dev/aums/blink/BlinkApplication.kt` — owns the app-wide DB, auth repository, caches, and shared attendance/photo/marks/sites API/repository factories
+- `app/src/main/java/dev/aums/blink/BlinkApplication.kt` — owns the app-wide DB, auth repository, caches, and shared attendance/photo/marks/grades/sites API/repository factories
 - `app/src/main/java/dev/aums/blink/ui/` — Compose theme, auth gate, login screen, attendance/marks/settings screens, app shell, and `SessionViewModelStore`
 - `app/src/main/java/dev/aums/blink/data/auth/` — CAS endpoints, login HTML parser, auth client, repository, ViewModel
 - `app/src/main/java/dev/aums/blink/data/secure/` — Android Keystore encryption, saved credentials, encrypted cookie jar
 - `app/src/main/java/dev/aums/blink/data/attendance/` — attendance endpoints, HTML parser, OkHttp API, cache-first repository, ViewModel
-- `app/src/main/java/dev/aums/blink/data/marks/` — marks endpoints, matrix HTML parser, OkHttp API, cache-first repository, ViewModel
+- `app/src/main/java/dev/aums/blink/data/marks/` — marks endpoints, matrix HTML parser, OkHttp API, cache-first repository, ViewModel (also hosts the Marks | Grades section toggle/grades state)
+- `app/src/main/java/dev/aums/blink/data/grades/` — View Grades endpoints, HTML parser, OkHttp API, cache-first repository, models
 - `app/src/main/java/dev/aums/blink/data/profile/` — cached `StudentProfile` model, `StudentPhotoParser`/`StudentPhotoApi`/`StudentPhotoRepository` for the Settings photo
 - `app/src/main/java/dev/aums/blink/data/settings/` — `SettingsViewModel` for profile/photo, auto-login toggle, and clear-cache actions
 - `app/src/main/java/dev/aums/blink/data/sites/` — Sites models, endpoints, parsers, OkHttp API, cache-first repository, ViewModel, and `SiteFileStore`
 - `app/src/main/java/dev/aums/blink/ui/sites/` — native Compose Sites tab, resources browser, assignment details/submission flow
-- `app/src/main/java/dev/aums/blink/data/cache/` — Room database (v5), attendance/marks/profile/photo/sites entities and DAOs, cache mapping, migrations
-- `app/schemas/` — exported Room schemas v1–v5 (committed for future migrations)
+- `app/src/main/java/dev/aums/blink/data/cache/` — Room database (v6), attendance/marks/grades/profile/photo/sites entities and DAOs, cache mapping, migrations
+- `app/schemas/` — exported Room schemas v1–v6 (committed for future migrations)
 - `app/src/main/res/` — manifest resources, adaptive icon, theme, backup rules, FileProvider `xml/file_paths.xml`
 - `gradle/libs.versions.toml` — all dependency and plugin versions
 - v0.1 and v0.2 (Sites) implementation are complete; remaining work is device install verification and distribution (share the signed release APK with classmates; keep the local signing keystore for future updates)
@@ -191,4 +198,4 @@ Release signing (local only, never commit):
 - Both match `.gitignore` (`keystore.properties`, `*.jks`). Back up the keystore and passwords safely; every future update for installed classmates must be signed with the same key.
 - Without `keystore.properties`, `app/build.gradle.kts` still configures `release` (R8 + resource shrinking) but leaves it unsigned. With the local file, `assembleRelease` produces the signed `app/build/outputs/apk/release/app-release.apk` (currently ~1.7 MB). Verify with `"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk`.
 - Release builds enable R8 minification and resource shrinking; debug builds use the default debug key. Debug and release installs cannot replace each other, so uninstall one before installing the other.
-- Current version: `versionCode = 12`, `versionName = "0.2.10"`; signed release APK is ~1.8 MB. Unit tests: 57 (`testDebugUnitTest`). Lint passes with 0 errors and only non-blocking warnings.
+- Current version: `versionCode = 13`, `versionName = "0.3.0"`; signed release APK is ~1.8 MB. Unit tests: 61 (`testDebugUnitTest`). Lint passes with 0 errors and 12 non-blocking warnings.

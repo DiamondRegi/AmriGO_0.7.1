@@ -23,7 +23,7 @@ The app works around the slowness of the legacy portal by:
 - Login with student AUMS credentials
 - Secure encrypted auto-login
 - Attendance summary grouped by semester and course
-- Marks view grouped by semester
+- Marks view grouped by semester, with a Marks | Grades toggle and a dedicated View Grades report for the selected semester
 - Sites section (fourth bottom tab) grouped by academic term and course site
 - Course Resources: browse folders and download/open PPT, PDF, and other course files
 - Course Assignments: view assignment details and attachments, upload submission files, save drafts, and submit assignments
@@ -78,9 +78,10 @@ The app works around the slowness of the legacy portal by:
 - Course cards do not show a blank “waiting for marks” count. Score tiles open Compare; course-detail exam rows are read-only (no tap action, no compare icon).
 - Compare shows the selected exam across courses, with the exam chooser in a single horizontally scrollable row.
 - Handles semesters with no data (empty state, no crash).
+- A Marks | Grades toggle under the semester picker switches to a dedicated Grades view in the same visual style. It shows course code, course name, type/term meta, and grade for each published row, or a clear “Result not published” empty state when the portal has no result.
 
 ### FR-5 Local cache
-- Attendance, marks, Sites, and profile photo data are cached per user account and semester/site.
+- Attendance, marks, grades, Sites, and profile photo data are cached per user account and semester/site.
 - Cached data is shown immediately on app open / screen switch, then refreshed in background.
 - Cache is not shared between different logged-in accounts.
 - Cache is cleared on logout.
@@ -157,7 +158,9 @@ The app works around the slowness of the legacy portal by:
 - Semester change action: `UMS-EVAL_STUDMARKVIEW_SELSEM_SCREEN`, POST to the same URL with `Page_refIndex_hidden=1`, `htmlPageTopContainer_action=UMS-EVAL_STUDMARKVIEW_SELSEM_SCREEN`, `htmlPageTopContainer_selectStep=<semesterId>`, `htmlPageTopContainer_status=`, `htmlPageTopContainer_notify=I`; follow redirects.
 - Semester IDs observed: `590` = semester 1, `591` = semester 2 (only registered semesters appear; `0` = Select).
 - Response is a mark report table: header row `Exam Name | Academic Period | Exam Type | <course code>...`; following rows are exam components with values per course that may be numeric, blank, or `NP` (Not Published). A semester with no data returns no mark rows.
-- A separate View Grades page (`/aums/Jsp/StudentGrade/StudentPerformanceWithSurvey.jsp?action=UMS-EVAL_STUDPERFORMSURVEY_INIT_SCREEN&isMenu=true`) exists but is outside current scope.
+- **View Grades:** `/aums/Jsp/StudentGrade/StudentPerformanceWithSurvey.jsp?action=UMS-EVAL_STUDPERFORMSURVEY_INIT_SCREEN&isMenu=true`.
+- Semester selection POSTs to the same URL with `Page_refIndex_hidden=1`, `htmlPageTopContainer_action=UMS-EVAL_STUDPERFORMSURVEY_CHANGESEM_SCREEN`, `htmlPageTopContainer_selectStep=<semesterId>`, `htmlPageTopContainer_status=`, `htmlPageTopContainer_notify=I`.
+- Response contains `<div id="Grades">` with a table whose columns are `Sem | Course Code | Course Name | Academic Term Period | Type | Grade`; hidden status carries messages such as `Result Not Published.` when no grade rows exist. Parsing tolerates the portal's malformed `<b>`/`<span>` markup and nested layout tables.
 
 ### 6.4 Sites (Sakai) endpoints
 - After CAS login, `GET /portal/login` establishes the portal/Sakai session and redirects to `/portal`.
@@ -207,6 +210,7 @@ The app works around the slowness of the legacy portal by:
 - Auto-login works after app restart until user logs out.
 - Attendance for available semesters matches portal values.
 - Marks for available semesters matches portal values.
+- Grades view matches portal values or shows the empty state when results are not published.
 - Cached attendance/marks appear quickly after reopening the app without network.
 - Turning off network shows cached data with an offline/error hint.
 - Logout clears credentials, cookies, and cached data.

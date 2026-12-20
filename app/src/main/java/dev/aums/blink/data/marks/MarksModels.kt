@@ -1,9 +1,16 @@
 package dev.aums.blink.data.marks
 
+import dev.aums.blink.data.grades.GradesUiState
+
 data class MarksSemesterOption(
     val id: String,
     val label: String,
 )
+
+enum class MarksSection {
+    MARKS,
+    GRADES,
+}
 
 data class MarksSemesterPage(
     val options: List<MarksSemesterOption>,
@@ -60,4 +67,6 @@ data class MarksUiState(
     val report: MarksReport? = null,
     val isSyncing: Boolean = true,
     val error: MarksError? = null,
+    val section: MarksSection = MarksSection.MARKS,
+    val grades: GradesUiState = GradesUiState(),
 )

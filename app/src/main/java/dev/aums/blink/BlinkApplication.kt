@@ -6,8 +6,11 @@ import dev.aums.blink.data.attendance.AttendanceRepository
 import dev.aums.blink.data.auth.AuthRepository
 import dev.aums.blink.data.cache.AttendanceCache
 import dev.aums.blink.data.cache.BlinkDatabase
+import dev.aums.blink.data.cache.GradesCache
 import dev.aums.blink.data.cache.MarksCache
 import dev.aums.blink.data.cache.SitesCache
+import dev.aums.blink.data.grades.GradesApi
+import dev.aums.blink.data.grades.GradesRepository
 import dev.aums.blink.data.marks.MarksApi
 import dev.aums.blink.data.marks.MarksRepository
 import dev.aums.blink.data.profile.StudentPhotoApi
@@ -31,6 +34,10 @@ class BlinkApplication : Application() {
 
     private val marksCache: MarksCache by lazy {
         MarksCache(database.marksDao())
+    }
+
+    private val gradesCache: GradesCache by lazy {
+        GradesCache(database.gradesDao())
     }
 
     private val sitesCache: SitesCache by lazy {
@@ -57,6 +64,7 @@ class BlinkApplication : Application() {
     suspend fun clearCaches() {
         attendanceCache.clearAll()
         marksCache.clearAll()
+        gradesCache.clearAll()
         sitesCache.clearAll()
         siteFileStore.clearAll()
     }
@@ -79,6 +87,10 @@ class BlinkApplication : Application() {
 
     private val marksApi: MarksApi by lazy {
         MarksApi(httpClientProvider = { authRepository.currentHttpClient() })
+    }
+
+    private val gradesApi: GradesApi by lazy {
+        GradesApi(httpClientProvider = { authRepository.currentHttpClient() })
     }
 
     private val sitesApi: SitesApi by lazy {
@@ -104,6 +116,16 @@ class BlinkApplication : Application() {
             accountKey = username.trim().lowercase(),
             api = marksApi,
             cache = marksCache,
+            renewSession = authRepository::renewSession,
+            reportSessionConflict = authRepository::reportSessionConflict,
+        )
+
+    /** One grades repository per signed-in account key, matching marks. */
+    fun gradesRepository(username: String): GradesRepository =
+        GradesRepository(
+            accountKey = username.trim().lowercase(),
+            api = gradesApi,
+            cache = gradesCache,
             renewSession = authRepository::renewSession,
             reportSessionConflict = authRepository::reportSessionConflict,
         )

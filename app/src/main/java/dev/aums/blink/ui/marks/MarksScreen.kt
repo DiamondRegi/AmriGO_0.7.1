@@ -74,12 +74,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.aums.blink.data.grades.GradeEntry
+import dev.aums.blink.data.grades.GradesError
+import dev.aums.blink.data.grades.GradesReport
 import dev.aums.blink.data.marks.MarkCell
 import dev.aums.blink.data.marks.MarkCellStatus
 import dev.aums.blink.data.marks.MarksComponent
 import dev.aums.blink.data.marks.MarksCourse
 import dev.aums.blink.data.marks.MarksError
 import dev.aums.blink.data.marks.MarksReport
+import dev.aums.blink.data.marks.MarksSection
 import dev.aums.blink.data.marks.MarksSemesterOption
 import dev.aums.blink.data.marks.MarksUiState
 import java.text.SimpleDateFormat
@@ -88,7 +92,10 @@ import java.util.Date
 import java.util.Locale
 
 /*
- * Marks: one report, three views.
+ * Marks: one section with two independent views over the same semester.
+ *
+ *  - Marks         exam scores: All courses, course detail, and Compare.
+ *  - Grades        the portal's View Grades report for the selected semester.
  *
  *  - All courses   a card per course, reported marks as tiles you can tap to
  *                  compare, and a compact note of what is still missing.
@@ -117,6 +124,7 @@ private val PillShape = RoundedCornerShape(50)
 fun MarksScreen(
     state: MarksUiState,
     onSelectSemester: (String) -> Unit,
+    onSelectSection: (MarksSection) -> Unit,
     onRefresh: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
@@ -129,19 +137,108 @@ fun MarksScreen(
                 onSelectSemester = onSelectSemester,
             )
         }
+        MarksSectionSwitcher(
+            selected = state.section,
+            onSelect = onSelectSection,
+            modifier = Modifier.padding(
+                top = if (state.semesters.isEmpty()) 14.dp else 0.dp,
+                bottom = 10.dp,
+            ),
+        )
 
         PullToRefreshBox(
-            isRefreshing = state.isSyncing && state.report != null,
+            isRefreshing = when (state.section) {
+                MarksSection.MARKS -> state.isSyncing && state.report != null
+                MarksSection.GRADES -> state.grades.isLoading && state.grades.report != null
+            },
             onRefresh = onRefresh,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            MarksContent(
-                state = state,
-                hasSemesterBar = state.semesters.isNotEmpty(),
-                onRefresh = onRefresh,
-            )
+            when (state.section) {
+                MarksSection.MARKS -> MarksContent(
+                    state = state,
+                    hasSemesterBar = state.semesters.isNotEmpty(),
+                    onRefresh = onRefresh,
+                )
+
+                MarksSection.GRADES -> GradesContent(
+                    state = state,
+                    hasSemesterBar = state.semesters.isNotEmpty(),
+                    onRefresh = onRefresh,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarksSectionSwitcher(
+    selected: MarksSection,
+    onSelect: (MarksSection) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        MarksSection.entries.forEach { section ->
+            val isSelected = section == selected
+            val label = when (section) {
+                MarksSection.MARKS -> "Marks"
+                MarksSection.GRADES -> "Grades"
+            }
+            Surface(
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .clip(PillShape)
+                    .selectable(
+                        selected = isSelected,
+                        role = Role.Tab,
+                        onClick = { onSelect(section) },
+                    ),
+                shape = PillShape,
+                color = if (isSelected) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+                contentColor = if (isSelected) {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    },
+                ),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isSelected) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .background(MaterialTheme.colorScheme.tertiary, CircleShape),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                    }
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
         }
     }
 }
@@ -341,7 +438,11 @@ private fun MarksContent(
         )
 
         error != null -> ScrollableStateContainer {
-            FullErrorState(error = error, onRefresh = onRefresh)
+            FullErrorState(
+                title = "Couldn't load marks",
+                message = error.message(),
+                onRefresh = onRefresh,
+            )
         }
 
         state.isSyncing -> LoadingState()
@@ -359,8 +460,295 @@ private fun MarksContent(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Grades: the portal's View Grades report for the selected semester
+// ---------------------------------------------------------------------------
+
 @Composable
-private fun LoadingState() {
+private fun GradesContent(
+    state: MarksUiState,
+    hasSemesterBar: Boolean,
+    onRefresh: () -> Unit,
+) {
+    val grades = state.grades
+    val report = grades.report
+    val error = grades.error
+
+    when {
+        report != null -> GradesScaffold(
+            report = report,
+            error = error,
+            hasSemesterBar = hasSemesterBar,
+            onRefresh = onRefresh,
+        )
+
+        error != null -> ScrollableStateContainer {
+            FullErrorState(
+                title = "Couldn't load grades",
+                message = error.message(),
+                onRefresh = onRefresh,
+            )
+        }
+
+        state.semesters.isEmpty() -> ScrollableStateContainer {
+            NoSemestersState(
+                title = "No grades published yet",
+                body = "No published grades were found for your account. Pull down or retry to check again.",
+                onRefresh = onRefresh,
+            )
+        }
+
+        else -> LoadingState(text = "Loading grades…")
+    }
+}
+
+@Composable
+private fun GradesScaffold(
+    report: GradesReport,
+    error: GradesError?,
+    hasSemesterBar: Boolean,
+    onRefresh: () -> Unit,
+) {
+    val entries = report.entries
+    val isEmpty = entries.isEmpty()
+    val updated = formatUpdated(report.fetchedAt)
+    val topPadding = if (hasSemesterBar) 12.dp else 28.dp
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = 20.dp,
+            end = 20.dp,
+            top = topPadding,
+            bottom = 32.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "grades-header") {
+            ViewHeader(
+                eyebrow = "GRADE REPORT",
+                title = report.semesterLabel.ifBlank { "Grades" },
+                actionLabel = null,
+                actionIcon = Icons.AutoMirrored.Filled.List,
+                onAction = null,
+            )
+        }
+
+        if (error != null) {
+            item(key = "grades-saved") {
+                SavedDataBanner(
+                    errorMessage = error.message(),
+                    onRefresh = onRefresh,
+                )
+            }
+        }
+
+        if (isEmpty) {
+            item(key = "grades-empty") {
+                EmptyGradesMessage(
+                    status = report.status,
+                    fetchedAt = report.fetchedAt,
+                    onRefresh = onRefresh,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        } else {
+            item(key = "grades-summary") {
+                SummaryStrip(
+                    primary = gradesCountsLine(entries.size),
+                    secondary = updated,
+                    onRefresh = onRefresh,
+                    refreshLabel = "Refresh grades",
+                )
+            }
+            item(key = "grades-label") {
+                SectionLabel(title = "Course grades", hint = null)
+            }
+            itemsIndexed(
+                items = entries,
+                key = { index, entry -> "grade:$index:${entry.courseCode}" },
+            ) { _, entry ->
+                GradeCard(entry = entry)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GradeCard(entry: GradeEntry) {
+    val code = entry.courseCode.ifBlank { "Course" }
+    val name = entry.courseName.trim()
+    val grade = entry.grade.trim()
+    val meta = listOf(entry.type, entry.academicTermPeriod)
+        .map { value -> value.trim() }
+        .filter { value -> value.isNotEmpty() }
+        .joinToString(" · ")
+    val spoken = buildString {
+        append(code)
+        if (name.isNotEmpty()) append(", $name")
+        append(": ")
+        append(if (grade.isEmpty()) "no grade" else "grade $grade")
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clearAndSetSemantics { contentDescription = spoken },
+        shape = PanelShape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = code,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    if (name.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Surface(
+                    shape = TileShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .widthIn(min = 56.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = grade.ifEmpty { "—" },
+                            style = if (grade.length <= 3) {
+                                MaterialTheme.typography.titleLarge
+                            } else {
+                                MaterialTheme.typography.titleMedium
+                            },
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                        )
+                    }
+                }
+            }
+            if (meta.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyGradesMessage(
+    status: String,
+    fetchedAt: Long?,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val statusLower = status.lowercase()
+    val notPublished = statusLower.contains("not published") ||
+        statusLower.contains("no record") ||
+        statusLower.contains("no data") ||
+        statusLower.contains("not found")
+    val title = if (notPublished) {
+        "Result not published"
+    } else {
+        "No grades published for this semester"
+    }
+    val body = if (notPublished) {
+        "The portal says grades for this semester aren't published yet. Pull down or retry to check again."
+    } else {
+        "Nothing has been posted yet. Pull down to check again."
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .background(
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(14.dp),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.DateRange,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        val updated = fetchedAt?.let(::formatUpdated)
+        if (updated != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = updated,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        OutlinedButton(
+            onClick = onRefresh,
+            modifier = Modifier.height(48.dp),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = MaterialTheme.colorScheme.onSurface,
+            ),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Refresh,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "Refresh",
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LoadingState(text: String = "Loading marks…") {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -378,7 +766,7 @@ private fun LoadingState() {
             )
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Loading marks…",
+                text = text,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -492,7 +880,10 @@ private fun ReportScaffold(
 
         if (error != null) {
             item(key = "saved") {
-                SavedDataBanner(error = error, onRefresh = onRefresh)
+                SavedDataBanner(
+                    errorMessage = error.message(),
+                    onRefresh = onRefresh,
+                )
             }
         }
 
@@ -752,6 +1143,7 @@ private fun SummaryStrip(
     primary: String,
     secondary: String?,
     onRefresh: () -> Unit,
+    refreshLabel: String = "Refresh marks",
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -782,7 +1174,7 @@ private fun SummaryStrip(
             IconButton(onClick = onRefresh) {
                 Icon(
                     imageVector = Icons.Filled.Refresh,
-                    contentDescription = "Refresh marks",
+                    contentDescription = refreshLabel,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
                 )
@@ -1388,7 +1780,7 @@ private fun scoreStyle(): TextStyle =
 
 @Composable
 private fun SavedDataBanner(
-    error: MarksError,
+    errorMessage: String,
     onRefresh: () -> Unit,
 ) {
     Surface(
@@ -1418,7 +1810,7 @@ private fun SavedDataBanner(
                     )
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        text = error.message(),
+                        text = errorMessage,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -1445,7 +1837,8 @@ private fun SavedDataBanner(
 
 @Composable
 private fun FullErrorState(
-    error: MarksError,
+    title: String,
+    message: String,
     onRefresh: () -> Unit,
 ) {
     Column(
@@ -1472,14 +1865,14 @@ private fun FullErrorState(
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "Couldn't load marks",
+            text = title,
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = error.message(),
+            text = message,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -1503,7 +1896,11 @@ private fun FullErrorState(
 }
 
 @Composable
-private fun NoSemestersState(onRefresh: () -> Unit) {
+private fun NoSemestersState(
+    onRefresh: () -> Unit,
+    title: String = "No marks published yet",
+    body: String = "No published marks were found for your account. Pull down or retry to check again.",
+) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1528,14 +1925,14 @@ private fun NoSemestersState(onRefresh: () -> Unit) {
         }
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "No marks published yet",
+            text = title,
             style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "No published marks were found for your account. Pull down or retry to check again.",
+            text = body,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -1695,6 +2092,9 @@ private fun detailCountsLine(reported: Int, waiting: Int): String = when {
     else -> "$reported reported · $waiting waiting"
 }
 
+private fun gradesCountsLine(courseCount: Int): String =
+    if (courseCount == 1) "1 course" else "$courseCount courses"
+
 private fun componentMeta(component: MarksComponent): String =
     listOf(component.academicPeriod, component.examType)
         .map { value -> value.trim() }
@@ -1736,6 +2136,23 @@ private fun MarksError.message(): String = when (this) {
 
     MarksError.UNKNOWN ->
         "Something went wrong while loading marks. Please try again."
+}
+
+private fun GradesError.message(): String = when (this) {
+    GradesError.NETWORK ->
+        "Couldn't reach AUMS. Check your connection and try again."
+
+    GradesError.PORTAL_CHANGED ->
+        "AUMS returned an unexpected grades page. The portal may have changed — try again in a bit."
+
+    GradesError.SESSION_EXPIRED ->
+        "Your AUMS session expired. Pull to refresh to sign in again."
+
+    GradesError.SESSION_CONFLICT ->
+        "Your AUMS account is active on another device. Sign out there, then try again."
+
+    GradesError.UNKNOWN ->
+        "Something went wrong while loading grades. Please try again."
 }
 
 private fun formatUpdated(fetchedAt: Long): String? {

@@ -4,11 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import dev.aums.blink.data.cache.CachedMarksReportHeader
+import dev.aums.blink.data.grades.GradesError
+import dev.aums.blink.data.grades.GradesRepository
+import dev.aums.blink.data.grades.GradesSyncResult
+import dev.aums.blink.data.grades.GradesUiState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -25,15 +31,38 @@ import kotlinx.coroutines.launch
  * switches and pull-to-refresh cancel any in-flight request so the UI always
  * reflects the student's latest choice.
  */
-class MarksViewModel(private val repository: MarksRepository) : ViewModel() {
+class MarksViewModel(
+    private val repository: MarksRepository,
+    private val gradesRepository: GradesRepository,
+) : ViewModel() {
 
     private val _state = MutableStateFlow(MarksUiState())
     val state: StateFlow<MarksUiState> = _state.asStateFlow()
 
     private var syncJob: Job? = null
+    private var gradesJob: Job? = null
 
     init {
         startInitialLoad()
+        // The semester picker is shared: whenever Grades is open for a
+        // semester that is not loaded yet (first visit, or after switching
+        // semester), load it cache-first.
+        viewModelScope.launch {
+            _state
+                .map { state -> state.section to state.selectedSemesterId }
+                .distinctUntilChanged()
+                .collect { (section, semesterId) ->
+                    if (section == MarksSection.GRADES && semesterId != null) {
+                        ensureGradesLoaded(semesterId)
+                    }
+                }
+        }
+    }
+
+    /** Switches between the Marks views and the separate Grades view. */
+    fun selectSection(section: MarksSection) {
+        if (_state.value.section == section) return
+        _state.update { it.copy(section = section) }
     }
 
     fun selectSemester(semesterId: String) {
@@ -57,11 +86,110 @@ class MarksViewModel(private val repository: MarksRepository) : ViewModel() {
     }
 
     fun refresh() {
+        if (_state.value.section == MarksSection.GRADES) {
+            val semesterId = _state.value.selectedSemesterId ?: return
+            loadGrades(semesterId)
+            return
+        }
         syncJob?.cancel()
 
         syncJob = viewModelScope.launch {
             _state.update { it.copy(isSyncing = true, error = null) }
             syncAll(probeKnownEmpty = true)
+        }
+    }
+
+    /** Called after Settings > Clear cache: drops in-memory grades too. */
+    fun onCacheCleared() {
+        gradesJob?.cancel()
+        _state.update { it.copy(grades = GradesUiState()) }
+        refresh()
+    }
+
+    private fun ensureGradesLoaded(semesterId: String) {
+        val grades = _state.value.grades
+        val alreadyLoaded = grades.semesterId == semesterId &&
+            (grades.report != null || grades.error != null || grades.isLoading)
+        if (!alreadyLoaded) loadGrades(semesterId)
+    }
+
+    private fun loadGrades(semesterId: String) {
+        gradesJob?.cancel()
+        gradesJob = viewModelScope.launch {
+            if (_state.value.selectedSemesterId != semesterId) return@launch
+            val current = _state.value
+            val existing = current.grades.report
+                ?.takeIf { current.grades.semesterId == semesterId }
+            val cached = existing ?: gradesRepository.cachedReport(semesterId)
+            val label = current.semesters.firstOrNull { option -> option.id == semesterId }?.label
+                ?: "Semester $semesterId"
+
+            _state.update { state ->
+                if (state.selectedSemesterId == semesterId) {
+                    state.copy(
+                        grades = GradesUiState(
+                            semesterId = semesterId,
+                            report = cached,
+                            isLoading = true,
+                            error = null,
+                        ),
+                    )
+                } else {
+                    state
+                }
+            }
+
+            try {
+                when (val result = gradesRepository.syncReport(semesterId, label)) {
+                    is GradesSyncResult.Success -> _state.update { state ->
+                        if (state.selectedSemesterId == semesterId &&
+                            state.grades.semesterId == semesterId
+                        ) {
+                            state.copy(
+                                grades = state.grades.copy(
+                                    report = result.value,
+                                    error = null,
+                                    isLoading = false,
+                                ),
+                            )
+                        } else {
+                            state
+                        }
+                    }
+
+                    is GradesSyncResult.Failure -> _state.update { state ->
+                        if (state.selectedSemesterId == semesterId &&
+                            state.grades.semesterId == semesterId
+                        ) {
+                            state.copy(
+                                grades = state.grades.copy(
+                                    error = result.error,
+                                    isLoading = false,
+                                ),
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _state.update { state ->
+                    if (state.selectedSemesterId == semesterId &&
+                        state.grades.semesterId == semesterId
+                    ) {
+                        state.copy(
+                            grades = state.grades.copy(
+                                error = GradesError.UNKNOWN,
+                                isLoading = false,
+                            ),
+                        )
+                    } else {
+                        state
+                    }
+                }
+            }
         }
     }
 
@@ -292,11 +420,12 @@ class MarksViewModel(private val repository: MarksRepository) : ViewModel() {
 
     class Factory(
         private val repository: MarksRepository,
+        private val gradesRepository: GradesRepository,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             if (modelClass.isAssignableFrom(MarksViewModel::class.java)) {
-                return MarksViewModel(repository) as T
+                return MarksViewModel(repository, gradesRepository) as T
             }
             throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }

@@ -27,8 +27,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedAssignmentSummaryEntity::class,
         CachedAssignmentDetailEntity::class,
         CachedAssignmentAttachmentEntity::class,
+        CachedGradesReportEntity::class,
+        CachedGradeEntryEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = true,
 )
 abstract class BlinkDatabase : RoomDatabase() {
@@ -38,6 +40,8 @@ abstract class BlinkDatabase : RoomDatabase() {
     abstract fun marksDao(): MarksDao
 
     abstract fun sitesDao(): SitesDao
+
+    abstract fun gradesDao(): GradesDao
 
     companion object {
         private const val NAME = "aums_blink.db"
@@ -235,6 +239,38 @@ abstract class BlinkDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the per-account View Grades cache tables. Existing marks,
+         * attendance, profile, photo, and Sites data are untouched.
+         */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `grades_reports` (" +
+                        "`account_key` TEXT NOT NULL, " +
+                        "`semester_id` TEXT NOT NULL, " +
+                        "`semester_label` TEXT NOT NULL, " +
+                        "`status` TEXT NOT NULL, " +
+                        "`entry_count` INTEGER NOT NULL, " +
+                        "`fetched_at` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`account_key`, `semester_id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `grades_entries` (" +
+                        "`account_key` TEXT NOT NULL, " +
+                        "`semester_id` TEXT NOT NULL, " +
+                        "`position` INTEGER NOT NULL, " +
+                        "`row_semester` TEXT NOT NULL, " +
+                        "`course_code` TEXT NOT NULL, " +
+                        "`course_name` TEXT NOT NULL, " +
+                        "`academic_term_period` TEXT NOT NULL, " +
+                        "`course_type` TEXT NOT NULL, " +
+                        "`grade` TEXT NOT NULL, " +
+                        "PRIMARY KEY(`account_key`, `semester_id`, `position`))",
+                )
+            }
+        }
+
         fun create(context: Context): BlinkDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -246,6 +282,7 @@ abstract class BlinkDatabase : RoomDatabase() {
                     MIGRATION_2_3,
                     MIGRATION_3_4,
                     MIGRATION_4_5,
+                    MIGRATION_5_6,
                 )
                 .build()
     }
