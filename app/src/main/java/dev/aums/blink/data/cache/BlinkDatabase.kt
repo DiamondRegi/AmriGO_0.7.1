@@ -29,8 +29,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedAssignmentAttachmentEntity::class,
         CachedGradesReportEntity::class,
         CachedGradeEntryEntity::class,
+        CachedFeedSeenEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class BlinkDatabase : RoomDatabase() {
@@ -42,6 +43,8 @@ abstract class BlinkDatabase : RoomDatabase() {
     abstract fun sitesDao(): SitesDao
 
     abstract fun gradesDao(): GradesDao
+
+    abstract fun homeSeenDao(): HomeSeenDao
 
     companion object {
         private const val NAME = "aums_blink.db"
@@ -271,6 +274,22 @@ abstract class BlinkDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the Home feed seen-keys table. Existing attendance, marks,
+         * grades, profile, photo, and Sites data are untouched.
+         */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `home_feed_seen` (" +
+                        "`account_key` TEXT NOT NULL, " +
+                        "`item_key` TEXT NOT NULL, " +
+                        "`seen_at` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`account_key`, `item_key`))",
+                )
+            }
+        }
+
         fun create(context: Context): BlinkDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -283,6 +302,7 @@ abstract class BlinkDatabase : RoomDatabase() {
                     MIGRATION_3_4,
                     MIGRATION_4_5,
                     MIGRATION_5_6,
+                    MIGRATION_6_7,
                 )
                 .build()
     }

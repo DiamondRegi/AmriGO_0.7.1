@@ -76,6 +76,7 @@ class BlinkApplication : Application() {
         marksCache.clearAll()
         gradesCache.clearAll()
         sitesCache.clearAll()
+        database.homeSeenDao().clearAll()
         // Only temporary preview/picked copies are cleared; files saved under
         // the user's AUMS download folder stay on the device.
         siteFileStore.clearAll()

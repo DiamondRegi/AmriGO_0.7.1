@@ -35,24 +35,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -74,6 +70,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import dev.aums.blink.data.grades.ExpectedSgpa
+import dev.aums.blink.data.grades.GradeCalculator
 import dev.aums.blink.data.grades.GradeEntry
 import dev.aums.blink.data.grades.GradesError
 import dev.aums.blink.data.grades.GradesReport
@@ -86,37 +84,34 @@ import dev.aums.blink.data.marks.MarksReport
 import dev.aums.blink.data.marks.MarksSection
 import dev.aums.blink.data.marks.MarksSemesterOption
 import dev.aums.blink.data.marks.MarksUiState
+import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
+import dev.aums.blink.ui.components.SkeletonBlock
+import dev.aums.blink.ui.theme.AmriGo
+import dev.aums.blink.ui.theme.AmriGoType
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 /*
- * Marks: one section with two independent views over the same semester.
+ * Marks & Grades in the AmriGO visual language.
  *
  *  - Marks         exam scores: All courses, course detail, and Compare.
- *  - Grades        the portal's View Grades report for the selected semester.
- *
- *  - All courses   a card per course, reported marks as tiles you can tap to
- *                  compare, and a compact note of what is still missing.
- *                  Detail rows are read-only; only the score tiles open Compare.
- *  - Course detail every exam of one course in portal order: reported first,
- *                  then a separate waiting-for-marks block.
- *  - Compare       one exam across every course; the exam chooser is one
- *                  horizontally scrollable row of chips.
+ *  - Grades        the portal's View Grades report plus a locally estimated
+ *                  expected SGPA computed from the grade letters.
  *
  * AUMS publishes a matrix, not a score. There are no averages, totals or
- * percentages on this screen, and no invented exam categories (Tests, Lab and
- * so on are not in the data). Values are the portal's own text, verbatim.
+ * percentages on the marks view, and no invented exam categories. Values are
+ * the portal's own text, verbatim. The expected SGPA is explicitly labelled as
+ * an estimate.
  *
  * [MarksUiState] is the single source of truth. The only local state is which
- * view is open, which is saveable and scoped to the semester so a restore or a
- * semester switch can never land on a stale course.
+ * drill-down is open, saveable and scoped to the semester.
  */
 
-private val PanelShape = RoundedCornerShape(20.dp)
-private val TileShape = RoundedCornerShape(14.dp)
-private val SegmentShape = RoundedCornerShape(12.dp)
+private val CardShape = RoundedCornerShape(24.dp)
+private val TileShape = RoundedCornerShape(16.dp)
+private val ControlShape = RoundedCornerShape(16.dp)
 private val PillShape = RoundedCornerShape(50)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -128,8 +123,6 @@ fun MarksScreen(
     onRefresh: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        // The picker stays pinned so switching is always one tap away, including
-        // while an uncached semester is loading in the content area below.
         if (state.semesters.isNotEmpty()) {
             SemesterSelector(
                 semesters = state.semesters,
@@ -137,16 +130,16 @@ fun MarksScreen(
                 onSelectSemester = onSelectSemester,
             )
         }
-        MarksSectionSwitcher(
+        SectionSwitcher(
             selected = state.section,
             onSelect = onSelectSection,
             modifier = Modifier.padding(
-                top = if (state.semesters.isEmpty()) 14.dp else 0.dp,
-                bottom = 10.dp,
+                top = if (state.semesters.isEmpty()) 14.dp else 8.dp,
+                bottom = 4.dp,
             ),
         )
 
-        PullToRefreshBox(
+        AmriGoPullToRefreshBox(
             isRefreshing = when (state.section) {
                 MarksSection.MARKS -> state.isSyncing && state.report != null
                 MarksSection.GRADES -> state.grades.isLoading && state.grades.report != null
@@ -173,176 +166,12 @@ fun MarksScreen(
     }
 }
 
-@Composable
-private fun MarksSectionSwitcher(
-    selected: MarksSection,
-    onSelect: (MarksSection) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        MarksSection.entries.forEach { section ->
-            val isSelected = section == selected
-            val label = when (section) {
-                MarksSection.MARKS -> "Marks"
-                MarksSection.GRADES -> "Grades"
-            }
-            Surface(
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .clip(PillShape)
-                    .selectable(
-                        selected = isSelected,
-                        role = Role.Tab,
-                        onClick = { onSelect(section) },
-                    ),
-                shape = PillShape,
-                color = if (isSelected) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                contentColor = if (isSelected) {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (isSelected) {
-                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant
-                    },
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (isSelected) {
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .background(MaterialTheme.colorScheme.tertiary, CircleShape),
-                        )
-                        Spacer(Modifier.width(7.dp))
-                    }
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
-            }
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
-// Semester selector
+// Semester selector and Marks/Grades switcher
 // ---------------------------------------------------------------------------
 
-/**
- * Two semesters get a segmented control (the common case, and the calmest
- * shape for a binary choice). Anything else — one semester, or a portal that
- * lists three or more — falls back to the scrolling chip row, so the count is
- * never assumed.
- */
 @Composable
 private fun SemesterSelector(
-    semesters: List<MarksSemesterOption>,
-    selectedSemesterId: String?,
-    onSelectSemester: (String) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 14.dp, bottom = 10.dp),
-    ) {
-        Text(
-            text = "SEMESTER",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 20.dp),
-        )
-        Spacer(Modifier.height(8.dp))
-        if (semesters.size == 2) {
-            SegmentedSemesterControl(
-                semesters = semesters,
-                selectedSemesterId = selectedSemesterId,
-                onSelectSemester = onSelectSemester,
-            )
-        } else {
-            SemesterChipRow(
-                semesters = semesters,
-                selectedSemesterId = selectedSemesterId,
-                onSelectSemester = onSelectSemester,
-            )
-        }
-    }
-}
-
-@Composable
-private fun SegmentedSemesterControl(
-    semesters: List<MarksSemesterOption>,
-    selectedSemesterId: String?,
-    onSelectSemester: (String) -> Unit,
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp)
-            .selectableGroup(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Row(modifier = Modifier.padding(4.dp)) {
-            semesters.forEach { option ->
-                val selected = option.id == selectedSemesterId
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(SegmentShape)
-                        .background(
-                            if (selected) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                Color.Transparent
-                            },
-                        )
-                        .selectable(
-                            selected = selected,
-                            role = Role.Tab,
-                            onClick = { onSelectSemester(option.id) },
-                        )
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = option.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SemesterChipRow(
     semesters: List<MarksSemesterOption>,
     selectedSemesterId: String?,
     onSelectSemester: (String) -> Unit,
@@ -350,8 +179,6 @@ private fun SemesterChipRow(
     val listState = rememberLazyListState()
     val selectedIndex = semesters.indexOfFirst { option -> option.id == selectedSemesterId }
 
-    // Bring a restored selection into view without yanking the row away from a
-    // chip the student just tapped while it was already visible.
     LaunchedEffect(selectedIndex, semesters.size) {
         if (selectedIndex >= 0) {
             val selectedVisible = listState.layoutInfo.visibleItemsInfo
@@ -362,54 +189,126 @@ private fun SemesterChipRow(
         }
     }
 
-    LazyRow(
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 12.dp),
     ) {
-        items(items = semesters, key = { option -> option.id }) { option ->
-            val selected = option.id == selectedSemesterId
-            Surface(
-                selected = selected,
-                onClick = { onSelectSemester(option.id) },
-                modifier = Modifier.heightIn(min = 48.dp),
-                shape = PillShape,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
-                },
-                contentColor = if (selected) {
-                    MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (selected) {
-                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant
-                    },
-                ),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+        Text(
+            text = "SEMESTER",
+            style = AmriGoType.Eyebrow,
+            color = AmriGo.OnSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 24.dp),
+        )
+        Spacer(Modifier.height(8.dp))
+        LazyRow(
+            state = listState,
+            contentPadding = PaddingValues(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(items = semesters, key = { option -> option.id }) { option ->
+                val selected = option.id == selectedSemesterId
+                Surface(
+                    selected = selected,
+                    onClick = { onSelectSemester(option.id) },
+                    modifier = Modifier.heightIn(min = 40.dp),
+                    shape = PillShape,
+                    color = if (selected) AmriGo.Primary else AmriGo.SurfaceContainer,
+                    contentColor = if (selected) AmriGo.OnPrimary else AmriGo.OnSurfaceVariant,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (selected) AmriGo.Primary else AmriGo.Outline,
+                    ),
                 ) {
-                    if (selected) {
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .background(MaterialTheme.colorScheme.tertiary, CircleShape),
+                    Box(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = option.label,
+                            style = AmriGoType.Label,
+                            maxLines = 1,
                         )
-                        Spacer(Modifier.width(7.dp))
                     }
-                    Text(
-                        text = option.label,
-                        style = MaterialTheme.typography.labelLarge,
-                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionSwitcher(
+    selected: MarksSection,
+    onSelect: (MarksSection) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp),
+    ) {
+        Text(
+            text = "RESULT TYPE",
+            style = AmriGoType.Eyebrow,
+            color = AmriGo.OnSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .selectableGroup(),
+            shape = PillShape,
+            color = AmriGo.SurfaceContainer,
+            contentColor = AmriGo.OnSurface,
+            border = BorderStroke(1.dp, AmriGo.Outline),
+        ) {
+            Row(modifier = Modifier.padding(4.dp)) {
+                MarksSection.entries.forEach { section ->
+                    val isSelected = section == selected
+                    val label = when (section) {
+                        MarksSection.MARKS -> "Marks"
+                        MarksSection.GRADES -> "Grades"
+                    }
+                    val icon: ImageVector = when (section) {
+                        MarksSection.MARKS -> Icons.AutoMirrored.Filled.List
+                        MarksSection.GRADES -> Icons.Filled.Star
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 40.dp)
+                            .clip(PillShape)
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.Tab,
+                                onClick = { onSelect(section) },
+                            ),
+                        shape = PillShape,
+                        color = if (isSelected) AmriGo.Primary else Color.Transparent,
+                        contentColor = if (isSelected) {
+                            AmriGo.OnPrimary
+                        } else {
+                            AmriGo.OnSurfaceVariant
+                        },
+                        border = null,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = label,
+                                style = AmriGoType.Label,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -445,24 +344,17 @@ private fun MarksContent(
             )
         }
 
-        state.isSyncing -> LoadingState()
+        state.isSyncing -> MarksLoadingSkeleton(hasSemesterBar = hasSemesterBar)
 
         state.semesters.isEmpty() -> ScrollableStateContainer {
             NoSemestersState(onRefresh = onRefresh)
         }
 
         else -> ScrollableStateContainer {
-            EmptyReportMessage(
-                fetchedAt = null,
-                onRefresh = onRefresh,
-            )
+            EmptyReportMessage(fetchedAt = null, onRefresh = onRefresh)
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Grades: the portal's View Grades report for the selected semester
-// ---------------------------------------------------------------------------
 
 @Composable
 private fun GradesContent(
@@ -498,9 +390,147 @@ private fun GradesContent(
             )
         }
 
-        else -> LoadingState(text = "Loading grades…")
+        else -> GradesLoadingSkeleton(hasSemesterBar = hasSemesterBar)
     }
 }
+
+@Composable
+private fun GradesLoadingSkeleton(hasSemesterBar: Boolean) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = if (hasSemesterBar) 16.dp else 24.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        SkeletonBlock(Modifier.width(104.dp).height(12.dp))
+        SkeletonBlock(Modifier.width(176.dp).height(32.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            SkeletonBlock(Modifier.width(72.dp).height(12.dp))
+            SkeletonBlock(Modifier.width(112.dp).height(12.dp))
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = CardShape,
+            color = AmriGo.SurfaceContainer,
+            border = BorderStroke(1.dp, AmriGo.Outline),
+        ) {
+            Row(
+                modifier = Modifier.padding(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SkeletonBlock(Modifier.width(112.dp).height(12.dp))
+                    SkeletonBlock(Modifier.width(140.dp).height(32.dp))
+                    SkeletonBlock(Modifier.width(180.dp).height(12.dp))
+                }
+                SkeletonBlock(Modifier.size(64.dp), TileShape)
+            }
+        }
+        repeat(3) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = CardShape,
+                color = AmriGo.SurfaceContainer,
+                border = BorderStroke(1.dp, AmriGo.Outline),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        SkeletonBlock(Modifier.width(92.dp).height(16.dp))
+                        SkeletonBlock(Modifier.width(170.dp).height(12.dp))
+                        SkeletonBlock(Modifier.width(110.dp).height(10.dp))
+                    }
+                    SkeletonBlock(Modifier.size(64.dp, 54.dp), TileShape)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarksLoadingSkeleton(hasSemesterBar: Boolean) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 24.dp, vertical = if (hasSemesterBar) 16.dp else 24.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        SkeletonBlock(Modifier.width(96.dp).height(12.dp))
+        SkeletonBlock(Modifier.width(176.dp).height(32.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            SkeletonBlock(Modifier.width(120.dp).height(12.dp))
+            SkeletonBlock(Modifier.width(108.dp).height(12.dp))
+        }
+        repeat(2) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = CardShape,
+                color = AmriGo.SurfaceContainer,
+                border = BorderStroke(1.dp, AmriGo.Outline),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    SkeletonBlock(Modifier.width(84.dp).height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        repeat(2) {
+                            SkeletonBlock(
+                                Modifier
+                                    .weight(1f)
+                                    .height(64.dp),
+                                TileShape,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScrollableStateContainer(content: @Composable () -> Unit) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val viewportHeight = maxHeight
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = viewportHeight)
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            content()
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Grades: the portal's View Grades report plus expected SGPA
+// ---------------------------------------------------------------------------
 
 @Composable
 private fun GradesScaffold(
@@ -512,17 +542,20 @@ private fun GradesScaffold(
     val entries = report.entries
     val isEmpty = entries.isEmpty()
     val updated = formatUpdated(report.fetchedAt)
-    val topPadding = if (hasSemesterBar) 12.dp else 28.dp
+    val topPadding = if (hasSemesterBar) 12.dp else 24.dp
+    val sgpa = GradeCalculator.expectedSgpa(entries)
+    val sorted = GradeCalculator.sortForDisplay(entries)
+    val backlogs = sorted.filter { entry -> GradeCalculator.isBacklog(entry.grade) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
+            start = 24.dp,
+            end = 24.dp,
             top = topPadding,
             bottom = 32.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(key = "grades-header") {
             ViewHeader(
@@ -554,21 +587,161 @@ private fun GradesScaffold(
             }
         } else {
             item(key = "grades-summary") {
-                SummaryStrip(
-                    primary = gradesCountsLine(entries.size),
+                SummaryRow(
+                    primary = gradesCountsLine(entries.size, backlogs.size),
                     secondary = updated,
-                    onRefresh = onRefresh,
-                    refreshLabel = "Refresh grades",
                 )
             }
+            sgpa?.let { result ->
+                item(key = "grades-sgpa") {
+                    SgpaCard(sgpa = result)
+                }
+            }
+            if (backlogs.isNotEmpty()) {
+                item(key = "grades-backlog") {
+                    BacklogBanner(backlogs = backlogs)
+                }
+            }
             item(key = "grades-label") {
-                SectionLabel(title = "Course grades", hint = null)
+                SectionTitle("Course grades")
             }
             itemsIndexed(
-                items = entries,
-                key = { index, entry -> "grade:$index:${entry.courseCode}" },
+                items = sorted,
+                key = { index, entry -> "grade:$index:${entry.courseCode}:${entry.grade}" },
             ) { _, entry ->
                 GradeCard(entry = entry)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SgpaCard(sgpa: ExpectedSgpa) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
+    ) {
+        Row(
+            modifier = Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "EXPECTED SGPA",
+                    style = AmriGoType.Eyebrow,
+                    color = AmriGo.OnSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        text = sgpa.formatted,
+                        style = AmriGoType.Display,
+                        color = AmriGo.OnSurface,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = "SGPA",
+                        style = AmriGoType.Label,
+                        color = AmriGo.OnSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 5.dp),
+                    )
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (sgpa.backlogCount > 0) {
+                        val papers = if (sgpa.backlogCount == 1) "paper" else "papers"
+                        "${sgpa.passedCount} passed · ${sgpa.backlogCount} backlog $papers"
+                    } else {
+                        val courses = if (sgpa.gradedCount == 1) "course" else "courses"
+                        "Estimated from ${sgpa.gradedCount} graded $courses"
+                    },
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
+                )
+            }
+            Surface(
+                shape = ControlShape,
+                color = AmriGo.Primary.copy(alpha = 0.15f),
+                contentColor = AmriGo.Primary,
+                border = BorderStroke(1.dp, AmriGo.Primary.copy(alpha = 0.30f)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(min = 64.dp)
+                        .heightIn(min = 64.dp)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = sgpa.letter,
+                        style = AmriGoType.SgpaLetter,
+                        color = AmriGo.Primary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BacklogBanner(backlogs: List<GradeEntry>) {
+    val first = backlogs.first()
+    val name = first.courseName.trim().ifBlank { first.courseCode }
+    val code = first.courseCode.trim()
+    val label = listOf(name, code.takeIf { it.isNotEmpty() }?.let { "($it)" })
+        .filterNotNull()
+        .joinToString(" ")
+    val count = backlogs.size
+    val title = if (count == 1) "1 backlog paper" else "$count backlog papers"
+    val detail = if (count == 1) {
+        "$label needs a supplementary exam to clear"
+    } else {
+        "$label and ${count - 1} more need a supplementary exam to clear"
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        shape = CardShape,
+        color = AmriGo.Danger.copy(alpha = 0.08f),
+        contentColor = AmriGo.Danger,
+        border = BorderStroke(1.dp, AmriGo.Danger.copy(alpha = 0.35f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Warning,
+                contentDescription = null,
+                tint = AmriGo.Danger,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(18.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = AmriGoType.Title,
+                    color = AmriGo.Danger,
+                )
+                Text(
+                    text = detail,
+                    style = AmriGoType.BodySmall,
+                    color = AmriGo.OnSurfaceVariant,
+                )
             }
         }
     }
@@ -579,6 +752,7 @@ private fun GradeCard(entry: GradeEntry) {
     val code = entry.courseCode.ifBlank { "Course" }
     val name = entry.courseName.trim()
     val grade = entry.grade.trim()
+    val backlog = GradeCalculator.isBacklog(grade)
     val meta = listOf(entry.type, entry.academicTermPeriod)
         .map { value -> value.trim() }
         .filter { value -> value.isNotEmpty() }
@@ -588,68 +762,124 @@ private fun GradeCard(entry: GradeEntry) {
         if (name.isNotEmpty()) append(", $name")
         append(": ")
         append(if (grade.isEmpty()) "no grade" else "grade $grade")
+        if (backlog) append(", backlog")
     }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .clearAndSetSemantics { contentDescription = spoken },
-        shape = PanelShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(
+            1.dp,
+            if (backlog) AmriGo.Danger.copy(alpha = 0.40f) else AmriGo.Outline,
+        ),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Text(
                         text = code,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = AmriGoType.Wordmark,
+                        color = AmriGo.OnSurface,
                     )
-                    if (name.isNotEmpty()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                    if (backlog) {
+                        BacklogPill()
                     }
                 }
-                Spacer(Modifier.width(12.dp))
-                Surface(
-                    shape = TileShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .widthIn(min = 56.dp)
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = grade.ifEmpty { "—" },
-                            style = if (grade.length <= 3) {
-                                MaterialTheme.typography.titleLarge
-                            } else {
-                                MaterialTheme.typography.titleMedium
-                            },
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                            maxLines = 2,
-                        )
-                    }
+                if (name.isNotEmpty()) {
+                    Text(
+                        text = name,
+                        style = AmriGoType.BodySmall,
+                        color = AmriGo.OnSurfaceVariant,
+                    )
+                }
+                if (meta.isNotEmpty()) {
+                    Text(
+                        text = meta,
+                        style = AmriGoType.Caption,
+                        color = AmriGo.Muted,
+                    )
                 }
             }
-            if (meta.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = meta,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            GradeChip(grade = grade, backlog = backlog)
+        }
+    }
+}
+
+@Composable
+private fun BacklogPill() {
+    Surface(
+        shape = PillShape,
+        color = AmriGo.Danger.copy(alpha = 0.15f),
+        contentColor = AmriGo.Danger,
+        border = BorderStroke(1.dp, AmriGo.Danger.copy(alpha = 0.35f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Warning,
+                contentDescription = null,
+                tint = AmriGo.Danger,
+                modifier = Modifier.size(13.dp),
+            )
+            Text(
+                text = "Backlog",
+                style = AmriGoType.Chip,
+                color = AmriGo.Danger,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * Grade chip: deliberately wide with Manrope bold so a single "O" (Outstanding)
+ * reads as a letter, not a zero.
+ */
+@Composable
+private fun GradeChip(
+    grade: String,
+    backlog: Boolean,
+) {
+    val accent = if (backlog) AmriGo.Danger else AmriGo.OnSurface
+    val container = if (backlog) AmriGo.Danger.copy(alpha = 0.12f) else AmriGo.Surface
+    val border = if (backlog) AmriGo.Danger.copy(alpha = 0.35f) else AmriGo.OutlineSubtle
+    Surface(
+        shape = ControlShape,
+        color = container,
+        contentColor = accent,
+        border = BorderStroke(1.dp, border),
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(min = 64.dp)
+                .heightIn(min = 54.dp)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = grade.ifEmpty { "—" },
+                style = AmriGoType.Grade,
+                color = accent,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
         }
     }
 }
@@ -683,34 +913,19 @@ private fun EmptyGradesMessage(
             .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .background(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(14.dp),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.DateRange,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-        }
+        EmptyIcon(icon = Icons.Filled.DateRange)
         Spacer(Modifier.height(16.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = AmriGoType.Wordmark,
+            color = AmriGo.OnSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
             text = body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = AmriGoType.Body,
+            color = AmriGo.OnSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         val updated = fetchedAt?.let(::formatUpdated)
@@ -718,86 +933,18 @@ private fun EmptyGradesMessage(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = updated,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = AmriGoType.Caption,
+                color = AmriGo.OnSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
         }
         Spacer(Modifier.height(20.dp))
-        OutlinedButton(
-            onClick = onRefresh,
-            modifier = Modifier.height(48.dp),
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Refresh,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "Refresh",
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-    }
-}
-
-@Composable
-private fun LoadingState(text: String = "Loading marks…") {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 20.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(24.dp),
-                color = MaterialTheme.colorScheme.primary,
-                strokeWidth = 2.dp,
-            )
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-/**
- * Vertically centred state that still scrolls, so pull-to-refresh works on empty
- * and error screens as well as on loaded data. Mirrors the attendance screen.
- */
-@Composable
-private fun ScrollableStateContainer(content: @Composable () -> Unit) {
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val viewportHeight = maxHeight
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .heightIn(min = viewportHeight)
-                .padding(horizontal = 20.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            content()
-        }
+        RefreshButton(onClick = onRefresh)
     }
 }
 
 // ---------------------------------------------------------------------------
-// The report: header, summary, and the three views
+// The marks report: header, summary, and the three views
 // ---------------------------------------------------------------------------
 
 @Composable
@@ -812,16 +959,12 @@ private fun ReportScaffold(
     val isEmpty = courses.isEmpty() || components.isEmpty()
     val updated = formatUpdated(report.fetchedAt)
 
-    // Indices rather than objects, so a restored or re-fetched report can never
-    // resurrect a course that no longer exists. Scoped to the semester: picking
-    // another semester starts on the course list again.
     var detailIndex by rememberSaveable(report.semesterId) { mutableIntStateOf(-1) }
     var compareIndex by rememberSaveable(report.semesterId) { mutableIntStateOf(-1) }
 
     val openCourse = detailIndex.takeIf { index -> index in courses.indices }
     val openExam = compareIndex.takeIf { index -> index in components.indices }
 
-    // System back leaves a drill-down instead of leaving the app.
     BackHandler(enabled = openCourse != null || openExam != null) {
         detailIndex = -1
         compareIndex = -1
@@ -840,18 +983,18 @@ private fun ReportScaffold(
         detailIndex = -1
         compareIndex = componentIndex
     }
-    val topPadding = if (hasSemesterBar) 12.dp else 28.dp
+    val topPadding = if (hasSemesterBar) 12.dp else 24.dp
 
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = 20.dp,
-            end = 20.dp,
+            start = 24.dp,
+            end = 24.dp,
             top = topPadding,
             bottom = 32.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item(key = "header") {
             when {
@@ -898,11 +1041,7 @@ private fun ReportScaffold(
                 } else {
                     countsLine(courses.size, components.size)
                 }
-                SummaryStrip(
-                    primary = primary,
-                    secondary = updated,
-                    onRefresh = onRefresh,
-                )
+                SummaryRow(primary = primary, secondary = updated)
             }
         }
 
@@ -952,7 +1091,7 @@ private fun ReportScaffold(
         } else if (openExam != null) {
             val component = components[openExam]
             item(key = "compare-label") {
-                SectionLabel(title = "Choose an exam", hint = null)
+                SectionTitle("Choose an exam")
             }
             item(key = "compare-chips") {
                 ExamChipRow(
@@ -962,20 +1101,22 @@ private fun ReportScaffold(
                 )
             }
             item(key = "compare-exam") {
-                Column(modifier = Modifier.padding(top = 4.dp)) {
+                Column(
+                    modifier = Modifier.padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
                         text = component.examName.ifBlank { "Exam ${openExam + 1}" },
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = AmriGoType.Wordmark,
+                        color = AmriGo.OnSurface,
                         modifier = Modifier.semantics { heading() },
                     )
                     val meta = componentMeta(component)
                     if (meta.isNotEmpty()) {
-                        Spacer(Modifier.height(3.dp))
                         Text(
                             text = meta,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = AmriGoType.Caption,
+                            color = AmriGo.OnSurfaceVariant,
                         )
                     }
                 }
@@ -985,10 +1126,7 @@ private fun ReportScaffold(
             }
         } else {
             item(key = "courses-label") {
-                SectionLabel(
-                    title = "All courses",
-                    hint = "Tap a score to compare",
-                )
+                SectionTitle("All courses")
             }
             itemsIndexed(
                 items = courses,
@@ -1024,23 +1162,23 @@ private fun ViewHeader(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = eyebrow,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.tertiary,
+                style = AmriGoType.Eyebrow,
+                color = AmriGo.Primary,
             )
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = AmriGoType.Display,
+                color = AmriGo.OnSurface,
                 modifier = Modifier.semantics { heading() },
             )
         }
         if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.width(12.dp))
             HeaderAction(
                 label = actionLabel,
                 icon = actionIcon,
@@ -1055,45 +1193,43 @@ private fun DetailHeader(
     courseCode: String,
     onBack: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(
+            onClick = onBack,
             modifier = Modifier
-                .clip(RoundedCornerShape(10.dp))
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = "Back to all courses",
-                    onClick = onBack,
-                )
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .size(40.dp)
+                .semantics { contentDescription = "Back to all courses" },
+            shape = CircleShape,
+            color = AmriGo.SurfaceContainer,
+            contentColor = AmriGo.OnSurfaceVariant,
+            border = BorderStroke(1.dp, AmriGo.Outline),
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(6.dp))
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "All courses",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.tertiary,
+                text = "EXAM DETAILS",
+                style = AmriGoType.Eyebrow,
+                color = AmriGo.Primary,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = courseCode,
+                style = AmriGoType.Display,
+                color = AmriGo.OnSurface,
+                modifier = Modifier.semantics { heading() },
             )
         }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text = "EXAM DETAILS",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.tertiary,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = courseCode,
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.semantics { heading() },
-        )
     }
 }
 
@@ -1104,115 +1240,77 @@ private fun HeaderAction(
     onClick: () -> Unit,
 ) {
     Surface(
-        modifier = Modifier
-            .heightIn(min = 48.dp)
-            .clip(PillShape)
-            .clickable(role = Role.Button, onClick = onClick),
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 40.dp),
         shape = PillShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.tertiary,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(horizontal = 14.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
             )
-            Spacer(Modifier.width(6.dp))
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = AmriGoType.Label,
             )
         }
     }
 }
 
-/**
- * The record's metadata: what the numbers below cover, when they were fetched,
- * and the refresh action. Shared by all three views so the refresh control is
- * never more than one tap away.
- */
 @Composable
-private fun SummaryStrip(
+private fun SummaryRow(
     primary: String,
     secondary: String?,
-    onRefresh: () -> Unit,
-    refreshLabel: String = "Refresh marks",
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp),
+                .padding(bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 6.dp),
-            ) {
+            Text(
+                text = primary,
+                style = AmriGoType.BodySmall,
+                color = AmriGo.OnSurface,
+            )
+            if (secondary != null) {
                 Text(
-                    text = primary,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                if (secondary != null) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = secondary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            IconButton(onClick = onRefresh) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = refreshLabel,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
+                    text = secondary,
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
                 )
             }
         }
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(AmriGo.OutlineSubtle),
         )
     }
 }
 
 @Composable
-private fun SectionLabel(
+private fun SectionTitle(
     title: String,
-    hint: String?,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        if (hint != null) {
-            Spacer(Modifier.weight(1f))
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = hint,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.End,
-            )
-        }
-    }
+    Text(
+        text = title,
+        style = AmriGoType.Title,
+        color = AmriGo.OnSurface,
+        modifier = modifier,
+    )
 }
 
 @Composable
@@ -1226,15 +1324,15 @@ private fun GroupLabel(
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = AmriGoType.Eyebrow,
+            color = AmriGo.OnSurfaceVariant,
         )
         Spacer(Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
         Text(
             text = trailing,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = AmriGoType.Caption,
+            color = AmriGo.OnSurfaceVariant,
         )
     }
 }
@@ -1243,12 +1341,6 @@ private fun GroupLabel(
 // All courses
 // ---------------------------------------------------------------------------
 
-/**
- * One course. Reported marks become tiles; anything not yet published or still
- * blank is summarised in a line or two, because a real semester carries far more
- * blanks than marks and twelve waiting rows per card would bury the scores.
- * Details is always present, including for a course with nothing on it yet.
- */
 @Composable
 private fun CourseCard(
     course: MarksCourse,
@@ -1264,17 +1356,20 @@ private fun CourseCard(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = PanelShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
                     text = code,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = AmriGoType.Wordmark,
+                    color = AmriGo.OnSurface,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -1282,7 +1377,7 @@ private fun CourseCard(
             }
 
             if (reported.isNotEmpty()) {
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(12.dp))
                 ScoreTiles(
                     entries = reported,
                     courseCode = code,
@@ -1298,11 +1393,6 @@ private fun CourseCard(
     }
 }
 
-/**
- * Reported marks as tiles. Two columns on a phone, three when there is room;
- * a lone tile stretches and lays itself out horizontally so it never looks like
- * a half-empty grid.
- */
 @Composable
 private fun ScoreTiles(
     entries: List<CourseEntry>,
@@ -1355,7 +1445,7 @@ private fun ScoreTile(
 
     Surface(
         modifier = modifier
-            .heightIn(min = 60.dp)
+            .heightIn(min = 64.dp)
             .clip(TileShape)
             .clickable(
                 role = Role.Button,
@@ -1364,74 +1454,71 @@ private fun ScoreTile(
             )
             .semantics { contentDescription = description },
         shape = TileShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = MaterialTheme.colorScheme.onSurface,
+        color = AmriGo.Surface,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.OutlineSubtle),
     ) {
         if (wide) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
                     .clearAndSetSemantics {},
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = examName,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = entry.cell.display,
                     style = scoreStyle(),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = AmriGo.OnSurface,
                 )
             }
         } else {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
                     .clearAndSetSemantics {},
-                verticalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     text = examName,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
                 )
                 Text(
                     text = entry.cell.display,
                     style = scoreStyle(),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = AmriGo.OnSurface,
                 )
             }
         }
     }
 }
 
-/**
- * What is not a score yet, kept to one short line: "not published" stays
- * visible in words instead of listing or counting every blank exam here.
- */
 @Composable
 private fun CourseNotes(
     reportedCount: Int,
     notPublished: List<CourseEntry>,
 ) {
     if (reportedCount == 0 && notPublished.isEmpty()) {
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             text = "No marks yet",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = AmriGoType.BodySmall,
+            color = AmriGo.OnSurfaceVariant,
         )
         return
     }
 
     if (notPublished.isNotEmpty()) {
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             NotPublishedBadge()
             Spacer(Modifier.width(8.dp))
@@ -1441,8 +1528,8 @@ private fun CourseNotes(
                 } else {
                     "${notPublished.size} exams"
                 },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = AmriGoType.Caption,
+                color = AmriGo.OnSurfaceVariant,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -1456,25 +1543,25 @@ private fun DetailsAction(
 ) {
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
+            .clip(PillShape)
             .clickable(
                 role = Role.Button,
                 onClickLabel = "Show every exam for $courseCode",
                 onClick = onClick,
             )
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 6.dp),
+            .heightIn(min = 40.dp)
+            .padding(start = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = "Details",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.tertiary,
+            style = AmriGoType.Label,
+            color = AmriGo.Primary,
         )
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.tertiary,
+            tint = AmriGo.Primary,
             modifier = Modifier.size(18.dp),
         )
     }
@@ -1491,17 +1578,19 @@ private fun ExamPanel(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = PanelShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
             entries.forEachIndexed { index, entry ->
                 if (index > 0) {
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(AmriGo.OutlineSubtle),
                     )
                 }
                 ExamRow(entry = entry, courseCode = courseCode)
@@ -1525,15 +1614,15 @@ private fun ExamRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 54.dp)
             .padding(vertical = 10.dp)
             .clearAndSetSemantics { contentDescription = description },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = examName,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = AmriGoType.Body,
+            color = AmriGo.OnSurface,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(12.dp))
@@ -1545,14 +1634,14 @@ private fun ExamRow(
 private fun NotePanel(text: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = PanelShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurfaceVariant,
+        border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.bodyMedium,
+            style = AmriGoType.Body,
             modifier = Modifier.padding(16.dp),
         )
     }
@@ -1602,44 +1691,23 @@ private fun ExamChip(
     Surface(
         selected = selected,
         onClick = onClick,
-        modifier = Modifier.heightIn(min = 48.dp),
-        shape = SegmentShape,
-        color = if (selected) {
-            MaterialTheme.colorScheme.secondaryContainer
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        },
-        contentColor = if (selected) {
-            MaterialTheme.colorScheme.onSecondaryContainer
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
+        modifier = Modifier.heightIn(min = 40.dp),
+        shape = PillShape,
+        color = if (selected) AmriGo.Primary else AmriGo.SurfaceContainer,
+        contentColor = if (selected) AmriGo.OnPrimary else AmriGo.OnSurfaceVariant,
         border = BorderStroke(
             width = 1.dp,
-            color = if (selected) {
-                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
-            } else {
-                Color.Transparent
-            },
+            color = if (selected) AmriGo.Primary else AmriGo.Outline,
         ),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxHeight()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
         ) {
-            if (selected) {
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .background(MaterialTheme.colorScheme.tertiary, CircleShape),
-                )
-                Spacer(Modifier.width(7.dp))
-            }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = AmriGoType.Label,
+                maxLines = 1,
             )
         }
     }
@@ -1654,17 +1722,19 @@ private fun ComparePanel(
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = PanelShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
             courses.forEachIndexed { index, course ->
                 if (index > 0) {
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(AmriGo.OutlineSubtle),
                     )
                 }
                 val cell = component.cells.getOrNull(index)
@@ -1694,15 +1764,15 @@ private fun CompareRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 54.dp)
             .padding(vertical = 10.dp)
             .clearAndSetSemantics { contentDescription = description },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = courseCode,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = AmriGoType.Title,
+            color = AmriGo.OnSurface,
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(12.dp))
@@ -1714,10 +1784,6 @@ private fun CompareRow(
 // Shared value pieces
 // ---------------------------------------------------------------------------
 
-/**
- * One mark, right aligned. A score is the only thing that gets display weight;
- * "not published" is a word, never a colour or a bare "NP".
- */
 @Composable
 private fun MarkValue(
     cell: MarkCell,
@@ -1731,14 +1797,14 @@ private fun MarkValue(
             MarkCellStatus.SCORE -> Text(
                 text = cell.display,
                 style = scoreStyle(),
-                color = MaterialTheme.colorScheme.onSurface,
+                color = AmriGo.OnSurface,
                 textAlign = TextAlign.End,
             )
 
             MarkCellStatus.OTHER -> Text(
                 text = cell.display.ifBlank { "No mark" },
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = AmriGoType.Title,
+                color = AmriGo.OnSurfaceVariant,
                 textAlign = TextAlign.End,
             )
 
@@ -1746,8 +1812,8 @@ private fun MarkValue(
 
             MarkCellStatus.EMPTY -> Text(
                 text = "No mark",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = AmriGoType.BodySmall,
+                color = AmriGo.OnSurfaceVariant,
                 textAlign = TextAlign.End,
             )
         }
@@ -1756,23 +1822,25 @@ private fun MarkValue(
 
 @Composable
 private fun NotPublishedBadge() {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+    Surface(
+        shape = PillShape,
+        color = AmriGo.Surface,
+        contentColor = AmriGo.OnSurfaceVariant,
+        border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
         Text(
             text = "Not published",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = AmriGoType.Caption,
+            color = AmriGo.OnSurfaceVariant,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
         )
     }
 }
 
 @Composable
 private fun scoreStyle(): TextStyle =
-    MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum")
+    AmriGoType.Wordmark.copy(fontFeatureSettings = "tnum")
 
 // ---------------------------------------------------------------------------
 // Errors and empty states
@@ -1787,9 +1855,10 @@ private fun SavedDataBanner(
         modifier = Modifier
             .fillMaxWidth()
             .semantics { liveRegion = LiveRegionMode.Polite },
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shape = ControlShape,
+        color = AmriGo.Danger.copy(alpha = 0.10f),
+        contentColor = AmriGo.Danger,
+        border = BorderStroke(1.dp, AmriGo.Danger.copy(alpha = 0.30f)),
     ) {
         Column(
             modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp),
@@ -1798,6 +1867,7 @@ private fun SavedDataBanner(
                 Icon(
                     imageVector = Icons.Filled.Warning,
                     contentDescription = null,
+                    tint = AmriGo.Danger,
                     modifier = Modifier
                         .padding(top = 1.dp)
                         .size(18.dp),
@@ -1806,12 +1876,14 @@ private fun SavedDataBanner(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Showing saved data",
-                        style = MaterialTheme.typography.titleSmall,
+                        style = AmriGoType.Title,
+                        color = AmriGo.Danger,
                     )
-                    Spacer(Modifier.height(3.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         text = errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = AmriGoType.BodySmall,
+                        color = AmriGo.Danger.copy(alpha = 0.9f),
                     )
                 }
             }
@@ -1819,15 +1891,11 @@ private fun SavedDataBanner(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
             ) {
-                TextButton(
-                    onClick = onRefresh,
-                    colors = ButtonDefaults.textButtonColors(
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                    ),
-                ) {
+                TextButton(onClick = onRefresh) {
                     Text(
                         text = "Retry",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = AmriGoType.Label,
+                        color = AmriGo.Danger,
                     )
                 }
             }
@@ -1849,49 +1917,33 @@ private fun FullErrorState(
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .background(
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(14.dp),
-                ),
+                .size(48.dp)
+                .background(AmriGo.Danger.copy(alpha = 0.12f), ControlShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Filled.Warning,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
+                tint = AmriGo.Danger,
                 modifier = Modifier.size(22.dp),
             )
         }
         Spacer(Modifier.height(16.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = AmriGoType.Wordmark,
+            color = AmriGo.OnSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
             text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = AmriGoType.Body,
+            color = AmriGo.OnSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(20.dp))
-        Button(
-            onClick = onRefresh,
-            modifier = Modifier.height(48.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-        ) {
-            Text(
-                text = "Retry",
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
+        PrimaryButton(label = "Retry", onClick = onRefresh)
     }
 }
 
@@ -1907,51 +1959,23 @@ private fun NoSemestersState(
             .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .background(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(14.dp),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.DateRange,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-        }
+        EmptyIcon(icon = Icons.Filled.DateRange)
         Spacer(Modifier.height(16.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = AmriGoType.Wordmark,
+            color = AmriGo.OnSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
             text = body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = AmriGoType.Body,
+            color = AmriGo.OnSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(20.dp))
-        Button(
-            onClick = onRefresh,
-            modifier = Modifier.height(48.dp),
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-        ) {
-            Text(
-                text = "Retry",
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
+        PrimaryButton(label = "Retry", onClick = onRefresh)
     }
 }
 
@@ -1967,34 +1991,19 @@ private fun EmptyReportMessage(
             .semantics { liveRegion = LiveRegionMode.Polite },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .background(
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(14.dp),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.DateRange,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-        }
+        EmptyIcon(icon = Icons.Filled.DateRange)
         Spacer(Modifier.height(16.dp))
         Text(
             text = "No marks published for this semester",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = AmriGoType.Wordmark,
+            color = AmriGo.OnSurface,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(8.dp))
         Text(
             text = "Nothing has been posted yet. Pull down to check again.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = AmriGoType.Body,
+            color = AmriGo.OnSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         val updated = fetchedAt?.let(::formatUpdated)
@@ -2002,32 +2011,75 @@ private fun EmptyReportMessage(
             Spacer(Modifier.height(8.dp))
             Text(
                 text = updated,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = AmriGoType.Caption,
+                color = AmriGo.OnSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
         }
         Spacer(Modifier.height(20.dp))
-        OutlinedButton(
-            onClick = onRefresh,
-            modifier = Modifier.height(48.dp),
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Refresh,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "Refresh",
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
+        RefreshButton(onClick = onRefresh)
+    }
+}
+
+@Composable
+private fun EmptyIcon(icon: ImageVector) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .background(AmriGo.SurfaceContainer, ControlShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = AmriGo.Primary,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
+private fun PrimaryButton(
+    label: String,
+    onClick: () -> Unit,
+) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.height(46.dp),
+        shape = ControlShape,
+        colors = ButtonDefaults.buttonColors(
+            containerColor = AmriGo.Primary,
+            contentColor = AmriGo.OnPrimary,
+        ),
+    ) {
+        Text(
+            text = label,
+            style = AmriGoType.Label,
+        )
+    }
+}
+
+@Composable
+private fun RefreshButton(onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.height(46.dp),
+        shape = ControlShape,
+        border = BorderStroke(1.dp, AmriGo.Outline),
+        colors = ButtonDefaults.outlinedButtonColors(
+            contentColor = AmriGo.OnSurface,
+        ),
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Refresh,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "Refresh",
+            style = AmriGoType.Label,
+        )
     }
 }
 
@@ -2092,8 +2144,12 @@ private fun detailCountsLine(reported: Int, waiting: Int): String = when {
     else -> "$reported reported · $waiting waiting"
 }
 
-private fun gradesCountsLine(courseCount: Int): String =
-    if (courseCount == 1) "1 course" else "$courseCount courses"
+private fun gradesCountsLine(courseCount: Int, backlogCount: Int): String {
+    val courses = if (courseCount == 1) "1 course" else "$courseCount courses"
+    if (backlogCount == 0) return courses
+    val backlogs = if (backlogCount == 1) "1 backlog" else "$backlogCount backlogs"
+    return "$courses · $backlogs"
+}
 
 private fun componentMeta(component: MarksComponent): String =
     listOf(component.academicPeriod, component.examType)

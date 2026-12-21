@@ -1,0 +1,1012 @@
+package dev.aums.blink.ui.home
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import dev.aums.blink.R
+import dev.aums.blink.data.home.AttendanceSeverity
+import dev.aums.blink.data.home.HomeAttendanceSummary
+import dev.aums.blink.data.home.HomeFeedBuilder
+import dev.aums.blink.data.home.HomeFeedItem
+import dev.aums.blink.data.home.HomeUiState
+import dev.aums.blink.ui.components.AmriGoLoadingIndicator
+import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
+import dev.aums.blink.ui.components.StudentAvatar
+import dev.aums.blink.ui.theme.AmriGo
+import dev.aums.blink.ui.theme.AmriGoType
+import kotlin.math.roundToInt
+
+private val CardShape = RoundedCornerShape(24.dp)
+private val ControlShape = RoundedCornerShape(16.dp)
+
+/**
+ * First landing tab: student hero, attendance ring with severity colouring,
+ * and the latest-updates feed (deadlines, releases, grades, marks) built from
+ * cached portal data with pull-to-refresh using the expressive indicator.
+ */
+@Composable
+fun HomeScreen(
+    state: HomeUiState,
+    onRefresh: () -> Unit,
+    onOpenProfile: () -> Unit,
+    onOpenAttendance: () -> Unit,
+    onOpenAssignment: (String) -> Unit,
+    onOpenGrades: () -> Unit,
+    onOpenMarks: () -> Unit,
+    onMarkSeen: (Collection<String>) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val collapsed by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 110
+        }
+    }
+    val now = remember(state.lastSyncedAt, state.today, state.earlier, state.isSyncing) {
+        System.currentTimeMillis()
+    }
+    val displayName = state.profile?.name?.takeIf { it.isNotBlank() } ?: "Student"
+
+    LaunchedEffect(state.today, state.earlier) {
+        val keys = (state.today + state.earlier).map { it.key }
+        if (keys.isNotEmpty()) onMarkSeen(keys)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AmriGo.Surface),
+    ) {
+        // Subtle radial teal glow behind the hero.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(288.dp)
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                AmriGo.Primary.copy(alpha = 0.09f),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.22f, size.height * 0.28f),
+                            radius = maxOf(size.width, size.height) * 0.68f,
+                        ),
+                    )
+                },
+        )
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            HomeHeader(
+                collapsed = collapsed,
+                name = displayName,
+                photo = state.photo,
+                onOpenProfile = onOpenProfile,
+            )
+
+            AmriGoPullToRefreshBox(
+                isRefreshing = state.isSyncing && !state.isInitialLoading,
+                onRefresh = onRefresh,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 16.dp,
+                        bottom = 28.dp,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    item(key = "hero") {
+                        HeroBlock(
+                            greeting = state.greeting,
+                            name = displayName,
+                            rollNumber = state.profile?.rollNumber.orEmpty(),
+                            branch = state.profile?.programBranch.orEmpty(),
+                            semester = state.attendance?.semesterLabel,
+                        )
+                    }
+
+                    item(key = "updates-header") {
+                        UpdatesHeader(
+                            isSyncing = state.isSyncing,
+                            updatedLabel = HomeFeedBuilder.updatedLabel(now, state.lastSyncedAt),
+                        )
+                    }
+
+                    if (state.isInitialLoading) {
+                        item(key = "skeleton-attendance") { AttendanceSkeleton() }
+                        items(2) { SkeletonCard() }
+                        item(key = "skeleton-grade") { SkeletonWideCard() }
+                    } else {
+                        val attendance = state.attendance
+                        val hasToday = attendance != null || state.today.isNotEmpty()
+                        if (!hasToday && state.earlier.isEmpty()) {
+                            item(key = "empty") { EmptyFeedCard() }
+                        }
+
+                        if (hasToday) {
+                            item(key = "today-label") { GroupLabel("Today") }
+                            attendance?.let { summary ->
+                                item(key = "attendance") {
+                                    AttendanceCard(
+                                        summary = summary,
+                                        onClick = onOpenAttendance,
+                                    )
+                                }
+                            }
+                            items(
+                                count = state.today.size,
+                                key = { index -> state.today[index].key },
+                            ) { index ->
+                                FeedCard(
+                                    item = state.today[index],
+                                    onClick = { item ->
+                                        when (item) {
+                                            is HomeFeedItem.AssignmentDue ->
+                                                onOpenAssignment(item.detailUrl)
+
+                                            is HomeFeedItem.AssignmentReleased ->
+                                                onOpenAssignment(item.detailUrl)
+
+                                            is HomeFeedItem.GradePublished -> onOpenGrades
+                                            is HomeFeedItem.MarksPublished -> onOpenMarks
+                                        }
+                                    },
+                                )
+                            }
+                        }
+
+                        if (state.earlier.isNotEmpty()) {
+                            item(key = "earlier-label") { GroupLabel("Earlier") }
+                            items(
+                                count = state.earlier.size,
+                                key = { index -> state.earlier[index].key },
+                            ) { index ->
+                                FeedCard(
+                                    item = state.earlier[index],
+                                    onClick = { item ->
+                                        when (item) {
+                                            is HomeFeedItem.AssignmentDue ->
+                                                onOpenAssignment(item.detailUrl)
+
+                                            is HomeFeedItem.AssignmentReleased ->
+                                                onOpenAssignment(item.detailUrl)
+
+                                            is HomeFeedItem.GradePublished -> onOpenGrades
+                                            is HomeFeedItem.MarksPublished -> onOpenMarks
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeHeader(
+    collapsed: Boolean,
+    name: String,
+    photo: ByteArray?,
+    onOpenProfile: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Image(
+                painter = painterResource(R.drawable.amrigo_emblem),
+                contentDescription = null,
+                modifier = Modifier.size(28.dp),
+            )
+            AnimatedContent(
+                targetState = collapsed,
+                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
+                label = "home-header-title",
+            ) { isCollapsed ->
+                Text(
+                    text = if (isCollapsed) name else "AmriGO",
+                    style = AmriGoType.Wordmark,
+                    color = AmriGo.OnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onOpenProfile)
+                .semantics { contentDescription = "Open profile menu" },
+        ) {
+            StudentAvatar(photo = photo, name = name, size = 40.dp)
+        }
+    }
+}
+
+@Composable
+private fun HeroBlock(
+    greeting: String,
+    name: String,
+    rollNumber: String,
+    branch: String,
+    semester: String?,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = greeting,
+            style = AmriGoType.BodySmall,
+            color = AmriGo.OnSurfaceVariant,
+        )
+        Text(
+            text = name,
+            style = AmriGoType.Display,
+            color = AmriGo.OnSurface,
+        )
+        if (rollNumber.isNotBlank()) {
+            Text(
+                text = rollNumber,
+                style = AmriGoType.Mono,
+                color = AmriGo.OnSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (branch.isNotBlank()) {
+                Text(
+                    text = branch,
+                    style = AmriGoType.BodySmall,
+                    color = AmriGo.OnSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+            if (!semester.isNullOrBlank()) {
+                AccentPill(text = semester, color = AmriGo.Primary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdatesHeader(
+    isSyncing: Boolean,
+    updatedLabel: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = "Latest updates",
+            style = AmriGoType.Wordmark,
+            color = AmriGo.OnSurface,
+        )
+        if (isSyncing) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                AmriGoLoadingIndicator(modifier = Modifier.size(14.dp))
+                Text(
+                    text = "Syncing…",
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
+                )
+            }
+        } else {
+            Text(
+                text = updatedLabel,
+                style = AmriGoType.Caption,
+                color = AmriGo.OnSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GroupLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = AmriGoType.Eyebrow,
+        color = AmriGo.OnSurfaceVariant,
+    )
+}
+
+@Composable
+private fun AttendanceCard(
+    summary: HomeAttendanceSummary,
+    onClick: () -> Unit,
+) {
+    val severityColor = when (summary.severity) {
+        AttendanceSeverity.SAFE -> AmriGo.Primary
+        AttendanceSeverity.CAREFUL -> AmriGo.Warning
+        AttendanceSeverity.DANGER -> AmriGo.Danger
+    }
+    val badgeText = when (summary.severity) {
+        AttendanceSeverity.SAFE -> "Excellent"
+        AttendanceSeverity.CAREFUL -> "Careful"
+        AttendanceSeverity.DANGER -> "At risk"
+    }
+    val badgeIcon = when (summary.severity) {
+        AttendanceSeverity.SAFE -> Icons.Filled.CheckCircle
+        AttendanceSeverity.CAREFUL, AttendanceSeverity.DANGER -> Icons.Filled.Warning
+    }
+    val message = when (summary.severity) {
+        AttendanceSeverity.SAFE ->
+            "You're well above the 75% mark. Keep up the great momentum!"
+
+        AttendanceSeverity.CAREFUL ->
+            "You're close to the 75% limit. Attend the next classes to stay safe."
+
+        AttendanceSeverity.DANGER ->
+            "You're below the 75% mark. Attend upcoming classes to recover."
+    }
+
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = "Overall Attendance",
+                style = AmriGoType.Title,
+                color = AmriGo.OnSurface,
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                AttendanceRing(
+                    percentage = summary.overallPercentage ?: 0.0,
+                    color = severityColor,
+                )
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(84.dp)
+                        .background(AmriGo.OutlineSubtle),
+                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AccentPill(
+                        text = badgeText,
+                        color = severityColor,
+                        icon = badgeIcon,
+                        verticalPadding = 4.dp,
+                    )
+                    Text(
+                        text = message,
+                        style = AmriGoType.BodySmall,
+                        color = AmriGo.OnSurfaceVariant,
+                    )
+                }
+            }
+
+            val warningText = when (summary.severity) {
+                AttendanceSeverity.DANGER -> {
+                    val codes = summary.lowCourses.joinToString(", ") { it.code }
+                    val count = summary.lowCourses.size
+                    "$count ${if (count == 1) "course" else "courses"} below 75% — $codes"
+                }
+
+                AttendanceSeverity.CAREFUL -> {
+                    val codes = summary.closeCourses.joinToString(", ") { it.code }
+                    val count = summary.closeCourses.size
+                    "$count ${if (count == 1) "course" else "courses"} close to limit — $codes"
+                }
+
+                AttendanceSeverity.SAFE -> null
+            }
+            if (warningText != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            color = severityColor.copy(alpha = 0.10f),
+                            shape = ControlShape,
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = severityColor.copy(alpha = 0.25f),
+                            shape = ControlShape,
+                        )
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = severityColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = warningText,
+                        style = AmriGoType.Caption,
+                        color = severityColor,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AttendanceRing(
+    percentage: Double,
+    color: Color,
+) {
+    val fraction = (percentage / 100.0).coerceIn(0.0, 1.0).toFloat()
+    Box(
+        modifier = Modifier.size(96.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val stroke = 6.dp.toPx()
+            val inset = stroke / 2f
+            val arcSize = Size(size.width - stroke, size.height - stroke)
+            drawArc(
+                color = AmriGo.OutlineSubtle,
+                startAngle = -90f,
+                sweepAngle = 360f,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+            drawArc(
+                color = color,
+                startAngle = -90f,
+                sweepAngle = 360f * fraction,
+                useCenter = false,
+                topLeft = Offset(inset, inset),
+                size = arcSize,
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+        }
+        Text(
+            text = "${percentage.roundToInt()}%",
+            style = AmriGoType.Wordmark,
+            color = color,
+        )
+    }
+}
+
+@Composable
+private fun AccentPill(
+    text: String,
+    color: Color,
+    icon: ImageVector? = null,
+    verticalPadding: androidx.compose.ui.unit.Dp = 2.dp,
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = color.copy(alpha = 0.15f),
+        contentColor = color,
+        border = BorderStroke(1.dp, color.copy(alpha = 0.30f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = verticalPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = color,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Text(
+                text = text,
+                style = AmriGoType.Chip,
+                color = color,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FeedCard(
+    item: HomeFeedItem,
+    onClick: (HomeFeedItem) -> Unit,
+) {
+    when (item) {
+        is HomeFeedItem.AssignmentDue -> DueCard(item) { onClick(item) }
+        is HomeFeedItem.AssignmentReleased -> ReleasedCard(item) { onClick(item) }
+        is HomeFeedItem.GradePublished -> GradeCard(item) { onClick(item) }
+        is HomeFeedItem.MarksPublished -> MarksCard(item) { onClick(item) }
+    }
+}
+
+@Composable
+private fun DueCard(
+    item: HomeFeedItem.AssignmentDue,
+    onClick: () -> Unit,
+) {
+    HomeCard(onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            IconTile(icon = Icons.Filled.DateRange)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                AccentPill(text = item.dueLabel, color = AmriGo.Danger)
+                Text(
+                    text = item.title,
+                    style = AmriGoType.Title,
+                    color = AmriGo.OnSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = item.courseCode,
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = AmriGo.OnSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ReleasedCard(
+    item: HomeFeedItem.AssignmentReleased,
+    onClick: () -> Unit,
+) {
+    HomeCard(onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            IconTile(icon = Icons.Filled.Add)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (item.isNew) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(AmriGo.Primary, CircleShape),
+                        )
+                        Text(
+                            text = "NEW",
+                            style = AmriGoType.Eyebrow,
+                            color = AmriGo.Primary,
+                        )
+                    } else {
+                        Text(
+                            text = "RELEASED",
+                            style = AmriGoType.Eyebrow,
+                            color = AmriGo.OnSurfaceVariant,
+                        )
+                    }
+                }
+                Text(
+                    text = item.title,
+                    style = AmriGoType.Title,
+                    color = AmriGo.OnSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = item.courseCode,
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = AmriGo.OnSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GradeCard(
+    item: HomeFeedItem.GradePublished,
+    onClick: () -> Unit,
+) {
+    HomeCard(onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "Grade published",
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
+                )
+                Text(
+                    text = listOf(item.courseCode, item.courseName)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    style = AmriGoType.Title,
+                    color = AmriGo.OnSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (item.isNew) "New" else "Seen today",
+                    style = AmriGoType.Caption,
+                    color = if (item.isNew) AmriGo.Primary else AmriGo.OnSurfaceVariant,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(
+                        color = AmriGo.Primary.copy(alpha = 0.15f),
+                        shape = ControlShape,
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = AmriGo.Primary.copy(alpha = 0.30f),
+                        shape = ControlShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = item.grade,
+                    style = AmriGoType.Wordmark,
+                    color = AmriGo.Primary,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarksCard(
+    item: HomeFeedItem.MarksPublished,
+    onClick: () -> Unit,
+) {
+    HomeCard(onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "${item.componentLabel} marks published",
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
+                )
+                Text(
+                    text = listOf(item.courseCode, item.courseName.orEmpty())
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
+                    style = AmriGoType.Title,
+                    color = AmriGo.OnSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Surface(
+                shape = ControlShape,
+                color = AmriGo.Surface,
+                contentColor = AmriGo.OnSurface,
+                border = BorderStroke(1.dp, AmriGo.Outline),
+            ) {
+                Text(
+                    text = item.score,
+                    style = AmriGoType.Title,
+                    color = AmriGo.OnSurface,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeCard(
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
+    ) {
+        Box(modifier = Modifier.padding(16.dp)) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun IconTile(icon: ImageVector) {
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .background(color = AmriGo.Surface, shape = ControlShape)
+            .border(width = 1.dp, color = AmriGo.OutlineSubtle, shape = ControlShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = AmriGo.Primary,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun EmptyFeedCard() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .background(AmriGo.Surface, CircleShape)
+                    .border(1.dp, AmriGo.OutlineSubtle, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Star,
+                    contentDescription = null,
+                    tint = AmriGo.Primary,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Text(
+                text = "All caught up — no new updates",
+                style = AmriGoType.Title,
+                color = AmriGo.OnSurface,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = "New attendance alerts, deadlines, and marks will appear here.",
+                style = AmriGoType.BodySmall,
+                color = AmriGo.OnSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Loading skeletons
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun skeletonColor(): Color {
+    val transition = rememberInfiniteTransition(label = "skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.75f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "skeleton-alpha",
+    )
+    return AmriGo.Outline.copy(alpha = alpha)
+}
+
+@Composable
+private fun SkeletonBlock(
+    modifier: Modifier,
+    shape: RoundedCornerShape = RoundedCornerShape(8.dp),
+) {
+    Box(
+        modifier = modifier
+            .background(skeletonColor(), shape)
+            .clip(shape),
+    )
+}
+
+@Composable
+private fun AttendanceSkeleton() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        border = BorderStroke(1.dp, AmriGo.Outline),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            SkeletonBlock(Modifier.width(128.dp).height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SkeletonBlock(Modifier.width(76.dp).height(26.dp), RoundedCornerShape(50))
+                    SkeletonBlock(Modifier.width(164.dp).height(12.dp))
+                }
+                SkeletonBlock(Modifier.size(72.dp), CircleShape)
+            }
+            SkeletonBlock(Modifier.fillMaxWidth().height(40.dp), ControlShape)
+        }
+    }
+}
+
+@Composable
+private fun SkeletonCard() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        border = BorderStroke(1.dp, AmriGo.Outline),
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            SkeletonBlock(Modifier.size(40.dp), ControlShape)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SkeletonBlock(Modifier.width(140.dp).height(14.dp))
+                SkeletonBlock(Modifier.width(200.dp).height(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkeletonWideCard() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        border = BorderStroke(1.dp, AmriGo.Outline),
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SkeletonBlock(Modifier.width(96.dp).height(12.dp))
+                SkeletonBlock(Modifier.width(196.dp).height(14.dp))
+            }
+            SkeletonBlock(Modifier.size(48.dp), ControlShape)
+        }
+    }
+}

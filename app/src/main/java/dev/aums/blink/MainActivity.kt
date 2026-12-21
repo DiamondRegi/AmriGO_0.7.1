@@ -16,13 +16,17 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.aums.blink.data.attendance.AttendanceViewModel
 import dev.aums.blink.data.auth.AuthState
 import dev.aums.blink.data.auth.AuthViewModel
+import dev.aums.blink.data.home.HomeViewModel
+import dev.aums.blink.data.marks.MarksSection
 import dev.aums.blink.data.marks.MarksViewModel
 import dev.aums.blink.data.settings.SettingsViewModel
 import dev.aums.blink.data.sites.SitesViewModel
 import dev.aums.blink.ui.BlinkApp
 import dev.aums.blink.ui.BlinkRoot
+import dev.aums.blink.ui.BlinkTab
 import dev.aums.blink.ui.SessionViewModelStore
 import dev.aums.blink.ui.attendance.AttendanceScreen
+import dev.aums.blink.ui.home.HomeScreen
 import dev.aums.blink.ui.marks.MarksScreen
 import dev.aums.blink.ui.settings.SettingsScreen
 import dev.aums.blink.ui.sites.SitesActions
@@ -157,7 +161,55 @@ class MainActivity : ComponentActivity() {
                             val settingsState by
                                 settingsViewModel.state.collectAsStateWithLifecycle()
 
+                            val homeFactory = remember(username) {
+                                HomeViewModel.Factory(
+                                    accountKey = username.trim().lowercase(),
+                                    profileFlow = app.observeStudentProfile(username),
+                                    photoFlow = app.observeStudentPhoto(username),
+                                    attendanceState = attendanceViewModel.state,
+                                    marksState = marksViewModel.state,
+                                    sitesRepository = app.sitesRepository(username),
+                                    seenDao = app.database.homeSeenDao(),
+                                    refreshAttendance = attendanceViewModel::refresh,
+                                    refreshMarks = marksViewModel::refresh,
+                                    refreshSites = sitesViewModel::refreshSites,
+                                )
+                            }
+                            val homeViewModel: HomeViewModel = viewModel(
+                                key = "home:$username",
+                                factory = homeFactory,
+                            )
+                            val homeState by homeViewModel.state.collectAsStateWithLifecycle()
+
                             BlinkApp(
+                                profile = homeState.profile ?: settingsState.profile,
+                                photo = homeState.photo ?: settingsState.photo,
+                                username = username,
+                                semesterLabel = homeState.attendance?.semesterLabel,
+                                onLogout = authViewModel::logout,
+                                homeContent = { onOpenProfile, onSelectTab ->
+                                    HomeScreen(
+                                        state = homeState,
+                                        onRefresh = homeViewModel::refresh,
+                                        onOpenProfile = onOpenProfile,
+                                        onOpenAttendance = {
+                                            onSelectTab(BlinkTab.Attendance)
+                                        },
+                                        onOpenAssignment = { detailUrl ->
+                                            sitesViewModel.openAssignment(detailUrl)
+                                            onSelectTab(BlinkTab.Sites)
+                                        },
+                                        onOpenGrades = {
+                                            marksViewModel.selectSection(MarksSection.GRADES)
+                                            onSelectTab(BlinkTab.Marks)
+                                        },
+                                        onOpenMarks = {
+                                            marksViewModel.selectSection(MarksSection.MARKS)
+                                            onSelectTab(BlinkTab.Marks)
+                                        },
+                                        onMarkSeen = homeViewModel::markSeen,
+                                    )
+                                },
                                 attendanceContent = {
                                     AttendanceScreen(
                                         state = attendanceState,
@@ -179,10 +231,12 @@ class MainActivity : ComponentActivity() {
                                         actions = sitesActions,
                                     )
                                 },
-                                settingsContent = {
+                                settingsContent = { onBack, onOpenProfile ->
                                     SettingsScreen(
                                         username = username,
                                         state = settingsState,
+                                        onBack = onBack,
+                                        onOpenProfile = onOpenProfile,
                                         onLogout = authViewModel::logout,
                                         onDisableAutoLogin = settingsViewModel::disableAutoLogin,
                                         onEnableAutoLogin = settingsViewModel::enableAutoLogin,

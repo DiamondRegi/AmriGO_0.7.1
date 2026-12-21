@@ -39,6 +39,13 @@ object AmriGo {
 
     // Failure
     val Error = Color(0xFFE4A487)
+
+    // Severity accents
+    val Warning = Color(0xFFE8C476)
+    val Danger = Color(0xFFF28B82)
+
+    /** Muted card ground used for the floating name-pill bar and sheets. */
+    val SurfaceRaised = Color(0xFF162126)
 }
 
 private val SpaceGrotesk = FontFamily(
@@ -113,5 +120,62 @@ object AmriGoType {
         fontSize = 12.sp,
         lineHeight = 18.sp,
         letterSpacing = 0.sp,
+    )
+
+    /** Card headings — `title-md`. */
+    val Title = TextStyle(
+        fontFamily = Manrope,
+        fontWeight = FontWeight.Bold,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
+        letterSpacing = 0.sp,
+    )
+
+    /** Uppercase section eyebrows — `label-sm`. */
+    val Eyebrow = TextStyle(
+        fontFamily = Manrope,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 1.sp,
+    )
+
+    /** Small bold chip text — `label-sm` bold. */
+    val Chip = TextStyle(
+        fontFamily = Manrope,
+        fontWeight = FontWeight.Bold,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 0.sp,
+    )
+
+    /** Tabular identifiers (roll number, counts). */
+    val Mono = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontWeight = FontWeight.Normal,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 0.sp,
+    )
+
+    /**
+     * Grade-letter chip. Manrope bold keeps a round "O" clearly distinct from
+     * a zero, unlike Space Grotesk where the two glyphs are nearly identical.
+     */
+    val Grade = TextStyle(
+        fontFamily = Manrope,
+        fontWeight = FontWeight.Bold,
+        fontSize = 21.sp,
+        lineHeight = 26.sp,
+        letterSpacing = 0.6.sp,
+    )
+
+    /** Large expected-SGPA letter in the summary card. */
+    val SgpaLetter = TextStyle(
+        fontFamily = SpaceGrotesk,
+        fontWeight = FontWeight.Bold,
+        fontSize = 26.sp,
+        lineHeight = 30.sp,
+        letterSpacing = (-0.2).sp,
     )
 }

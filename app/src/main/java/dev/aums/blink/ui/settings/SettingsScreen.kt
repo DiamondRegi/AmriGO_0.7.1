@@ -1,12 +1,13 @@
 package dev.aums.blink.ui.settings
 
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +16,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,20 +28,18 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -54,31 +55,43 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.aums.blink.BuildConfig
+import dev.aums.blink.R
 import dev.aums.blink.data.settings.SettingsUiState
-import dev.aums.blink.ui.UnofficialBadge
+import dev.aums.blink.ui.components.AmriGoLoadingIndicator
+import dev.aums.blink.ui.components.FolderIcon
+import dev.aums.blink.ui.components.StudentAvatar
+import dev.aums.blink.ui.theme.AmriGo
+import dev.aums.blink.ui.theme.AmriGoType
+
+private val CardShape = RoundedCornerShape(24.dp)
+private val ControlShape = RoundedCornerShape(16.dp)
 
 /*
  * Settings: account identity from the portal, auto-login control, local cache,
- * and app/about. Flat hairline surfaces on the paper ground, one warm spark.
- * The stored password is never shown or prefilled; turning auto-login on asks
- * for the password once to verify it, then discards it from the dialog.
+ * site downloads, and app/about in the AmriGO visual language. The stored
+ * password is never shown or prefilled; turning auto-login on asks for the
+ * password once to verify it, then discards it from the dialog.
  */
 @Composable
 fun SettingsScreen(
     username: String,
     state: SettingsUiState,
+    onBack: () -> Unit,
+    onOpenProfile: () -> Unit,
     onLogout: () -> Unit,
     onDisableAutoLogin: () -> Unit,
     onEnableAutoLogin: (String) -> Unit,
@@ -104,36 +117,99 @@ fun SettingsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(AmriGo.Surface)
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = 24.dp),
     ) {
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(20.dp))
+
+        val displayName = state.profile?.name?.takeIf { it.isNotBlank() } ?: username
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.amrigo_emblem),
+                    contentDescription = null,
+                    modifier = Modifier.size(28.dp),
+                )
+                Text(
+                    text = displayName,
+                    style = AmriGoType.Wordmark,
+                    color = AmriGo.OnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onOpenProfile)
+                    .semantics { contentDescription = "Open profile menu" },
+            ) {
+                StudentAvatar(photo = state.photo, name = displayName, size = 36.dp)
+            }
+        }
+
+        Spacer(Modifier.height(20.dp))
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Surface(
+                onClick = onBack,
+                shape = CircleShape,
+                color = AmriGo.SurfaceContainer,
+                contentColor = AmriGo.OnSurfaceVariant,
+                border = BorderStroke(1.dp, AmriGo.Outline),
+                modifier = Modifier.size(36.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "SETTINGS",
+                    style = AmriGoType.Eyebrow,
+                    color = AmriGo.Primary,
+                )
+                Text(
+                    text = "Account and app",
+                    style = AmriGoType.Display,
+                    color = AmriGo.OnSurface,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
         Text(
-            text = "SETTINGS",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.tertiary,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Account and app",
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "The account on this device, how it stays signed in, and what is stored locally.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = "Manage your account, auto-login, and local storage.",
+            style = AmriGoType.Body,
+            color = AmriGo.OnSurfaceVariant,
         )
 
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(24.dp))
         AccountCard(
             username = username,
             state = state,
             onLogout = onLogout,
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
         AutoLoginCard(
             state = state,
             onDisableAutoLogin = onDisableAutoLogin,
@@ -143,20 +219,20 @@ fun SettingsScreen(
             },
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
         CacheCard(
             state = state,
             onClearCache = onClearCache,
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
         DownloadLocationCard(
             state = state,
             onChooseFolder = { folderPicker.launch(null) },
             onUseDefault = onUseDefaultDownloadFolder,
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
         AboutCard()
         Spacer(Modifier.height(28.dp))
     }
@@ -183,73 +259,33 @@ private fun AccountCard(
 ) {
     val profile = state.profile
     val displayName = profile?.name?.takeIf { it.isNotBlank() } ?: username
-    val photoBitmap = remember(state.photo) {
-        state.photo?.let { bytes ->
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-        }
-    }
 
     SettingsPanel {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (photoBitmap != null) {
-                Image(
-                    bitmap = photoBitmap,
-                    contentDescription = "Student profile photo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (state.isPhotoLoading) {
-                        CircularProgressIndicator(
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Person,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
-                }
-            }
+            StudentAvatar(photo = state.photo, name = displayName, size = 48.dp)
             Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Signed in as",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = AmriGoType.Title,
+                    color = AmriGo.OnSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         Spacer(Modifier.height(14.dp))
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
+        Hairline()
         Spacer(Modifier.height(12.dp))
         when {
             profile != null -> {
-                ProfileRow(label = "Roll number", value = profile.rollNumber, mono = true)
+                ProfileRow(label = "Roll number", value = profile.rollNumber)
                 if (profile.programBranch.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
                     ProfileRow(label = "Program & branch", value = profile.programBranch)
@@ -261,43 +297,38 @@ private fun AccountCard(
             else -> {
                 Text(
                     text = "Student details are loaded from AUMS on the first attendance sync.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = AmriGoType.BodySmall,
+                    color = AmriGo.OnSurfaceVariant,
                 )
                 Spacer(Modifier.height(8.dp))
                 ProfileRow(label = "AUMS username", value = username)
             }
         }
         Spacer(Modifier.height(16.dp))
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
-        Spacer(Modifier.height(12.dp))
         Text(
-            text = "Logging out clears saved credentials, the session, and all cached attendance and marks data on this device.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = "Clears your session, saved credentials, and offline data.",
+            style = AmriGoType.BodySmall,
+            color = AmriGo.OnSurfaceVariant,
         )
-        Spacer(Modifier.height(12.dp))
-        OutlinedButton(
+        Spacer(Modifier.height(14.dp))
+        Surface(
             onClick = onLogout,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp),
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.error.copy(alpha = 0.55f),
-            ),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.error,
-            ),
+            modifier = Modifier.fillMaxWidth(),
+            shape = ControlShape,
+            color = AmriGo.Danger.copy(alpha = 0.10f),
+            contentColor = AmriGo.Danger,
+            border = BorderStroke(1.dp, AmriGo.Danger.copy(alpha = 0.30f)),
         ) {
-            Text(
-                text = "Log out",
-                style = MaterialTheme.typography.labelLarge,
-            )
+            Box(
+                modifier = Modifier.padding(vertical = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Log out",
+                    style = AmriGoType.Label,
+                    color = AmriGo.Danger,
+                )
+            }
         }
     }
 }
@@ -306,7 +337,6 @@ private fun AccountCard(
 private fun ProfileRow(
     label: String,
     value: String,
-    mono: Boolean = false,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -314,18 +344,17 @@ private fun ProfileRow(
     ) {
         Text(
             text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(0.42f),
+            style = AmriGoType.BodySmall,
+            color = AmriGo.OnSurfaceVariant,
+            modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(12.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontFamily = if (mono) FontFamily.Monospace else null,
-            ),
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(0.58f),
+            style = AmriGoType.Body,
+            color = AmriGo.OnSurface,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1.2f),
         )
     }
 }
@@ -344,23 +373,19 @@ private fun AutoLoginCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Auto-login",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = AmriGoType.Title,
+                    color = AmriGo.OnSurface,
                 )
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Stores your AUMS password encrypted on this device so the app can sign in again after a restart or session expiry.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "Keeps your password encrypted locally to sign you in automatically.",
+                    style = AmriGoType.BodySmall,
+                    color = AmriGo.OnSurfaceVariant,
                 )
             }
             Spacer(Modifier.width(12.dp))
             if (enabled == null || busy) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(22.dp),
-                    color = MaterialTheme.colorScheme.tertiary,
-                    strokeWidth = 2.dp,
-                )
+                AmriGoLoadingIndicator(modifier = Modifier.size(22.dp))
             } else {
                 Switch(
                     checked = enabled,
@@ -368,11 +393,12 @@ private fun AutoLoginCard(
                         if (checked) onRequestEnable() else onDisableAutoLogin()
                     },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.primary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primaryContainer,
-                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        uncheckedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        checkedThumbColor = AmriGo.OnPrimary,
+                        checkedTrackColor = AmriGo.Primary,
+                        checkedBorderColor = AmriGo.Primary,
+                        uncheckedThumbColor = AmriGo.OnSurfaceVariant,
+                        uncheckedTrackColor = AmriGo.Surface,
+                        uncheckedBorderColor = AmriGo.Outline,
                     ),
                 )
             }
@@ -392,50 +418,55 @@ private fun CacheCard(
     SettingsPanel {
         Text(
             text = "Local cache",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = AmriGoType.Title,
+            color = AmriGo.OnSurface,
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
-            text = "Attendance, marks, and student details are cached on this device so they appear instantly and work offline. Clearing removes them without signing you out.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = "Clears offline attendance, marks, grades, and course site data without signing you out.",
+            style = AmriGoType.BodySmall,
+            color = AmriGo.OnSurfaceVariant,
         )
         Spacer(Modifier.height(14.dp))
-        OutlinedButton(
+        Surface(
             onClick = onClearCache,
             enabled = !state.isClearingCache,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp),
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
+            modifier = Modifier.fillMaxWidth(),
+            shape = ControlShape,
+            color = AmriGo.Surface,
+            contentColor = AmriGo.OnSurface,
+            border = BorderStroke(1.dp, AmriGo.Outline),
         ) {
-            if (state.isClearingCache) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    strokeWidth = 2.dp,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Clearing…",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Filled.Delete,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "Clear cache",
-                    style = MaterialTheme.typography.labelLarge,
-                )
+            Row(
+                modifier = Modifier.padding(vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                if (state.isClearingCache) {
+                    AmriGoLoadingIndicator(
+                        modifier = Modifier.size(16.dp),
+                        color = AmriGo.OnSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Clearing…",
+                        style = AmriGoType.Label,
+                        color = AmriGo.OnSurface,
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Filled.Delete,
+                        contentDescription = null,
+                        tint = AmriGo.OnSurface,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Clear cache",
+                        style = AmriGoType.Label,
+                        color = AmriGo.OnSurface,
+                    )
+                }
             }
         }
         if (state.cacheCleared) {
@@ -447,14 +478,14 @@ private fun CacheCard(
                 Icon(
                     imageVector = Icons.Filled.CheckCircle,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = AmriGo.Primary,
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
                     text = "Cache cleared. Data refreshes in the background.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
                 )
             }
         }
@@ -471,41 +502,69 @@ private fun DownloadLocationCard(
     SettingsPanel {
         Text(
             text = "Site downloads",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = AmriGoType.Title,
+            color = AmriGo.OnSurface,
         )
-        Spacer(Modifier.height(3.dp))
+        Spacer(Modifier.height(4.dp))
         Text(
-            text = "Files opened from Sites are saved in a course-code folder here. Opening the same file again uses the saved copy instead of downloading it.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = "Saved by course code for instant offline access—no re-downloads.",
+            style = AmriGoType.BodySmall,
+            color = AmriGo.OnSurfaceVariant,
         )
         Spacer(Modifier.height(14.dp))
         Surface(
+            onClick = onChooseFolder,
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = ControlShape,
+            color = AmriGo.Surface,
+            contentColor = AmriGo.OnSurface,
+            border = BorderStroke(1.dp, AmriGo.Outline),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                Text(
-                    text = "SAVE TO",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = location?.label ?: "Internal storage/Download/AUMS",
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = FontFamily.Monospace,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "…/<course code>/<file name>",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(AmriGo.Primary.copy(alpha = 0.15f), ControlShape)
+                        .border(
+                            1.dp,
+                            AmriGo.Primary.copy(alpha = 0.30f),
+                            ControlShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = FolderIcon,
+                        contentDescription = null,
+                        tint = AmriGo.Primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "SAVE TO",
+                        style = AmriGoType.Eyebrow,
+                        color = AmriGo.Primary,
+                    )
+                    Text(
+                        text = location?.label ?: "Internal storage/Download/AUMS",
+                        style = AmriGoType.BodySmall,
+                        color = AmriGo.OnSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = AmriGo.OnSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -519,23 +578,6 @@ private fun DownloadLocationCard(
             Spacer(Modifier.height(10.dp))
             ErrorNote(text = state.downloadLocationError)
         }
-        Spacer(Modifier.height(14.dp))
-        OutlinedButton(
-            onClick = onChooseFolder,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(46.dp),
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
-        ) {
-            Text(
-                text = if (location?.isCustom == true) "Change folder" else "Choose folder",
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
         if (location?.isCustom == true) {
             Spacer(Modifier.height(4.dp))
             TextButton(
@@ -544,7 +586,8 @@ private fun DownloadLocationCard(
             ) {
                 Text(
                     text = "Use default folder",
-                    style = MaterialTheme.typography.labelLarge,
+                    style = AmriGoType.Label,
+                    color = AmriGo.Primary,
                 )
             }
         }
@@ -554,39 +597,63 @@ private fun DownloadLocationCard(
 @Composable
 private fun AboutCard() {
     SettingsPanel {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Text(
                 text = "AmriGO",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
+                style = AmriGoType.Title,
+                color = AmriGo.OnSurface,
             )
-            UnofficialBadge()
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = AmriGo.Primary.copy(alpha = 0.15f),
+                contentColor = AmriGo.Primary,
+                border = BorderStroke(1.dp, AmriGo.Primary.copy(alpha = 0.30f)),
+            ) {
+                Text(
+                    text = "Unofficial",
+                    style = AmriGoType.Chip,
+                    color = AmriGo.Primary,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
         }
+        Spacer(Modifier.height(14.dp))
+        Hairline()
         Spacer(Modifier.height(12.dp))
-        ProfileRow(label = "Version", value = BuildConfig.VERSION_NAME, mono = true)
+        ProfileRow(label = "Version", value = BuildConfig.VERSION_NAME)
         Spacer(Modifier.height(12.dp))
-        HorizontalDivider(
-            thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant,
-        )
+        Hairline()
         Spacer(Modifier.height(12.dp))
         Text(
-            text = "An unofficial, student-built client for the Amrita AUMS portal. Not affiliated with or endorsed by Amrita Vishwa Vidyapeetham.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = "Unofficial student-built Amrita AUMS client. Not affiliated with Amrita Vishwa Vidyapeetham.",
+            style = AmriGoType.BodySmall,
+            color = AmriGo.OnSurfaceVariant,
         )
     }
+}
+
+@Composable
+private fun Hairline() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(AmriGo.OutlineSubtle),
+    )
 }
 
 @Composable
 private fun SettingsPanel(content: @Composable () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -597,29 +664,27 @@ private fun SettingsPanel(content: @Composable () -> Unit) {
 
 @Composable
 private fun ErrorNote(text: String) {
-    Surface(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .semantics { liveRegion = LiveRegionMode.Polite },
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            .background(AmriGo.Danger.copy(alpha = 0.10f), ControlShape)
+            .border(1.dp, AmriGo.Danger.copy(alpha = 0.25f), ControlShape)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Warning,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
+        Icon(
+            imageVector = Icons.Filled.Warning,
+            contentDescription = null,
+            tint = AmriGo.Danger,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = text,
+            style = AmriGoType.Caption,
+            color = AmriGo.Danger,
+        )
     }
 }
 
@@ -636,11 +701,15 @@ private fun EnableAutoLoginDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = AmriGo.SurfaceContainer,
+        titleContentColor = AmriGo.OnSurface,
+        textContentColor = AmriGo.OnSurfaceVariant,
+        shape = CardShape,
         title = {
             Text(
                 text = "Turn on auto-login",
-                style = MaterialTheme.typography.headlineSmall,
+                style = AmriGoType.Wordmark,
+                color = AmriGo.OnSurface,
             )
         },
         text = {
@@ -649,7 +718,7 @@ private fun EnableAutoLoginDialog(
                     Icon(
                         imageVector = Icons.Filled.Lock,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = AmriGo.OnSurfaceVariant,
                         modifier = Modifier
                             .padding(top = 2.dp)
                             .size(15.dp),
@@ -657,8 +726,8 @@ private fun EnableAutoLoginDialog(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = "Confirm your AUMS password once. It will be stored encrypted with Android Keystore on this device only.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = AmriGoType.Body,
+                        color = AmriGo.OnSurfaceVariant,
                     )
                 }
                 Spacer(Modifier.height(14.dp))
@@ -669,7 +738,7 @@ private fun EnableAutoLoginDialog(
                     label = { Text("AUMS password") },
                     singleLine = true,
                     enabled = !busy,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = ControlShape,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
@@ -679,6 +748,19 @@ private fun EnableAutoLoginDialog(
                         onDone = {
                             if (password.isNotEmpty() && !busy) onEnable(password)
                         },
+                    ),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = AmriGo.Primary,
+                        unfocusedBorderColor = AmriGo.Outline,
+                        focusedLabelColor = AmriGo.Primary,
+                        unfocusedLabelColor = AmriGo.OnSurfaceVariant,
+                        cursorColor = AmriGo.Primary,
+                        focusedTextColor = AmriGo.OnSurface,
+                        unfocusedTextColor = AmriGo.OnSurface,
+                        focusedContainerColor = AmriGo.Surface,
+                        unfocusedContainerColor = AmriGo.Surface,
+                        disabledContainerColor = AmriGo.Surface,
+                        disabledBorderColor = AmriGo.OutlineSubtle,
                     ),
                 )
                 if (error != null) {
@@ -691,20 +773,25 @@ private fun EnableAutoLoginDialog(
             Button(
                 onClick = { onEnable(password) },
                 enabled = password.isNotEmpty() && !busy,
+                shape = ControlShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    containerColor = AmriGo.Primary,
+                    contentColor = AmriGo.OnPrimary,
+                    disabledContainerColor = AmriGo.Primary.copy(alpha = 0.3f),
+                    disabledContentColor = AmriGo.OnPrimary.copy(alpha = 0.6f),
                 ),
             ) {
                 if (busy) {
-                    CircularProgressIndicator(
+                    AmriGoLoadingIndicator(
                         modifier = Modifier.size(16.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp,
+                        color = AmriGo.OnPrimary,
                     )
                     Spacer(Modifier.width(8.dp))
                 }
-                Text("Enable")
+                Text(
+                    text = "Enable",
+                    style = AmriGoType.Label,
+                )
             }
         },
         dismissButton = {
@@ -712,7 +799,11 @@ private fun EnableAutoLoginDialog(
                 onClick = onDismiss,
                 enabled = !busy,
             ) {
-                Text("Cancel")
+                Text(
+                    text = "Cancel",
+                    style = AmriGoType.Label,
+                    color = AmriGo.Primary,
+                )
             }
         },
     )

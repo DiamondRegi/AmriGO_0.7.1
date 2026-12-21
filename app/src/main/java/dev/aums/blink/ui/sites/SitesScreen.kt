@@ -32,10 +32,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
@@ -44,17 +46,15 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -87,6 +88,12 @@ import dev.aums.blink.data.sites.SiteSection
 import dev.aums.blink.data.sites.SitesError
 import dev.aums.blink.data.sites.SitesUiState
 import dev.aums.blink.data.sites.sitesErrorMessage
+import dev.aums.blink.ui.components.AmriGoLoadingIndicator
+import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
+import dev.aums.blink.ui.components.FolderIcon
+import dev.aums.blink.ui.components.SkeletonBlock
+import dev.aums.blink.ui.theme.AmriGo
+import dev.aums.blink.ui.theme.AmriGoType
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -119,37 +126,12 @@ data class SitesActions(
     val dismissFileError: () -> Unit,
 )
 
-private val CardShape = RoundedCornerShape(18.dp)
-private val PanelShape = RoundedCornerShape(20.dp)
-private val SegmentShape = RoundedCornerShape(12.dp)
+private val CardShape = RoundedCornerShape(24.dp)
+private val TileShape = RoundedCornerShape(16.dp)
+private val ControlShape = RoundedCornerShape(16.dp)
 private val PillShape = RoundedCornerShape(50)
 private const val MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 private const val MAX_ATTACHMENTS = 5
-
-private val FolderIcon: ImageVector by lazy {
-    ImageVector.Builder(
-        name = "SiteFolder",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply {
-        path(fill = SolidColor(Color.Black)) {
-            moveTo(10f, 4f)
-            horizontalLineTo(4f)
-            curveTo(2.9f, 4f, 2.01f, 4.9f, 2.01f, 6f)
-            lineTo(2f, 18f)
-            curveTo(2f, 19.1f, 2.9f, 20f, 4f, 20f)
-            horizontalLineTo(20f)
-            curveTo(21.1f, 20f, 22f, 19.1f, 22f, 18f)
-            verticalLineTo(8f)
-            curveTo(22f, 6.9f, 21.1f, 6f, 20f, 6f)
-            horizontalLineTo(12f)
-            lineTo(10f, 4f)
-            close()
-        }
-    }.build()
-}
 
 private val FileIcon: ImageVector by lazy {
     ImageVector.Builder(
@@ -174,6 +156,43 @@ private val FileIcon: ImageVector by lazy {
             verticalLineTo(3.5f)
             lineTo(18.5f, 9f)
             horizontalLineTo(13f)
+            close()
+        }
+    }.build()
+}
+
+private val PaperclipIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "Paperclip",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(16.5f, 6f)
+            verticalLineTo(17.5f)
+            curveTo(16.5f, 19.71f, 14.71f, 21.5f, 12.5f, 21.5f)
+            reflectiveCurveTo(8.5f, 19.71f, 8.5f, 17.5f)
+            verticalLineTo(5f)
+            curveTo(8.5f, 3.62f, 9.62f, 2.5f, 11f, 2.5f)
+            reflectiveCurveTo(13.5f, 3.62f, 13.5f, 5f)
+            verticalLineTo(15.5f)
+            curveTo(13.5f, 16.05f, 13.05f, 16.5f, 12.5f, 16.5f)
+            reflectiveCurveTo(11.5f, 16.05f, 11.5f, 15.5f)
+            verticalLineTo(6f)
+            horizontalLineTo(10f)
+            verticalLineTo(15.5f)
+            curveTo(10f, 16.88f, 11.12f, 18f, 12.5f, 18f)
+            reflectiveCurveTo(15f, 16.88f, 15f, 15.5f)
+            verticalLineTo(5f)
+            curveTo(15f, 2.79f, 13.21f, 1f, 11f, 1f)
+            reflectiveCurveTo(7f, 2.79f, 7f, 5f)
+            verticalLineTo(17.5f)
+            curveTo(7f, 20.54f, 9.46f, 23f, 12.5f, 23f)
+            reflectiveCurveTo(18f, 20.54f, 18f, 17.5f)
+            verticalLineTo(6f)
+            horizontalLineTo(16.5f)
             close()
         }
     }.build()
@@ -283,14 +302,14 @@ private fun SitesListPane(
     state: SitesUiState,
     actions: SitesActions,
 ) {
-    PullToRefreshBox(
+    AmriGoPullToRefreshBox(
         isRefreshing = state.isLoadingSites && state.terms.isNotEmpty(),
         onRefresh = actions.refreshSites,
         modifier = Modifier.fillMaxSize(),
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "header") {
@@ -305,7 +324,7 @@ private fun SitesListPane(
 
             when {
                 state.isLoadingSites && state.terms.isEmpty() -> item(key = "loading") {
-                    LoadingBlock("Loading course sites…")
+                    SitesLoadingSkeleton()
                 }
 
                 state.sitesError != null && state.terms.isEmpty() -> item(key = "error") {
@@ -359,67 +378,71 @@ private fun PaneHeader(
     onRefresh: () -> Unit,
 ) {
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(verticalAlignment = Alignment.Top) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = eyebrow,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.tertiary,
+                    style = AmriGoType.Eyebrow,
+                    color = AmriGo.Primary,
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = AmriGoType.Display,
+                    color = AmriGo.OnSurface,
                     modifier = Modifier.semantics { heading() },
                 )
             }
-            IconButton(onClick = onRefresh) {
-                if (refreshing) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.Refresh,
-                        contentDescription = "Refresh",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            Spacer(Modifier.width(12.dp))
+            CircleAction(
+                contentDescription = "Refresh",
+                icon = Icons.Filled.Refresh,
+                loading = refreshing,
+                onClick = onRefresh,
+            )
         }
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(6.dp))
         Text(
             text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = AmriGoType.BodySmall,
+            color = AmriGo.OnSurfaceVariant,
         )
     }
 }
 
 @Composable
 private fun TermHeader(title: String, count: Int) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.Bottom,
+            .padding(top = 10.dp, bottom = 2.dp),
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+        Row(
             modifier = Modifier
-                .weight(1f)
-                .semantics { heading() },
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = if (count == 1) "1 site" else "$count sites",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                .fillMaxWidth()
+                .padding(bottom = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            Text(
+                text = title,
+                style = AmriGoType.Title,
+                color = AmriGo.OnSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .semantics { heading() },
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = if (count == 1) "1 site" else "$count sites",
+                style = AmriGoType.Caption,
+                color = AmriGo.OnSurfaceVariant,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(AmriGo.OutlineSubtle),
         )
     }
 }
@@ -432,25 +455,28 @@ private fun SiteCard(site: CourseSite, onClick: () -> Unit) {
             .clip(CardShape)
             .clickable(onClick = onClick),
         shape = CardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = site.displayTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
+            Text(
+                text = site.displayTitle,
+                style = AmriGoType.Wordmark,
+                color = AmriGo.OnSurface,
+                modifier = Modifier.weight(1f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
             Spacer(Modifier.width(10.dp))
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = AmriGo.OnSurfaceVariant,
+                modifier = Modifier.size(20.dp),
             )
         }
     }
@@ -483,7 +509,7 @@ private fun SiteDetailPane(
             (state.isLoadingTools || state.isLoadingAssignments) && state.assignments != null
     }
 
-    PullToRefreshBox(
+    AmriGoPullToRefreshBox(
         isRefreshing = refreshing,
         onRefresh = {
             if (state.isLoadingTools) actions.refreshSite() else actions.refreshSection()
@@ -493,7 +519,7 @@ private fun SiteDetailPane(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "site-header") {
@@ -508,14 +534,17 @@ private fun SiteDetailPane(
             // Keep both sections reachable at all times, pinned while the
             // content below scrolls, without waiting for tool discovery.
             stickyHeader(key = "section-switcher") {
-                SectionSwitcher(
-                    selected = section,
-                    onSelect = actions.selectSection,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.background)
+                        .background(AmriGo.Surface)
                         .padding(vertical = 4.dp),
-                )
+                ) {
+                    SectionSwitcher(
+                        selected = section,
+                        onSelect = actions.selectSection,
+                    )
+                }
             }
 
             if (state.toolsError != null &&
@@ -546,7 +575,7 @@ private fun SiteDetailPane(
                 SiteSection.ASSIGNMENTS -> {
                     when {
                         tools == null && state.isLoadingTools -> item(key = "assignments-opening") {
-                            LoadingBlock("Loading assignments…")
+                            DetailLoadingSkeleton()
                         }
 
                         tools == null && state.toolsError != null -> item(key = "assignments-tools-fail") {
@@ -559,12 +588,12 @@ private fun SiteDetailPane(
                         }
 
                         tools == null -> item(key = "assignments-wait") {
-                            LoadingBlock("Loading assignments…")
+                            DetailLoadingSkeleton()
                         }
 
                         tools.assignmentsUrl == null && state.isLoadingTools ->
                             item(key = "assignments-tools-wait") {
-                                LoadingBlock("Loading assignments…")
+                                DetailLoadingSkeleton()
                             }
 
                         tools.assignmentsUrl == null -> item(key = "assignments-unavailable") {
@@ -592,53 +621,39 @@ private fun SiteHeader(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        IconButton(onClick = onBack) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back to sites",
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
+        BackCircle(onClick = onBack, description = "Back to sites")
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(top = 8.dp),
+                .padding(top = 2.dp),
         ) {
             Text(
                 text = "COURSE SITE",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.tertiary,
+                style = AmriGoType.Eyebrow,
+                color = AmriGo.Primary,
             )
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(2.dp))
             Text(
                 text = site.displayTitle,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = AmriGoType.Display,
+                color = AmriGo.OnSurface,
                 modifier = Modifier.semantics { heading() },
             )
             Spacer(Modifier.height(4.dp))
             Text(
                 text = site.termTitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = AmriGoType.Caption,
+                color = AmriGo.OnSurfaceVariant,
             )
         }
-        IconButton(onClick = onRefresh) {
-            if (refreshing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = "Refresh site",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        CircleAction(
+            contentDescription = "Refresh site",
+            icon = Icons.Filled.Refresh,
+            loading = refreshing,
+            onClick = onRefresh,
+        )
     }
 }
 
@@ -652,9 +667,10 @@ private fun SectionSwitcher(
         modifier = modifier
             .fillMaxWidth()
             .selectableGroup(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = PillShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
         Row(modifier = Modifier.padding(4.dp)) {
             SiteSection.entries.forEach { section ->
@@ -663,34 +679,42 @@ private fun SectionSwitcher(
                     SiteSection.RESOURCES -> "Resources"
                     SiteSection.ASSIGNMENTS -> "Assignments"
                 }
-                Box(
+                val icon: ImageVector = when (section) {
+                    SiteSection.RESOURCES -> FolderIcon
+                    SiteSection.ASSIGNMENTS -> Icons.AutoMirrored.Filled.List
+                }
+                Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 46.dp)
-                        .clip(SegmentShape)
-                        .background(
-                            if (isSelected) {
-                                MaterialTheme.colorScheme.secondaryContainer
-                            } else {
-                                Color.Transparent
-                            },
-                        )
+                        .heightIn(min = 40.dp)
+                        .clip(PillShape)
                         .selectable(
                             selected = isSelected,
                             role = Role.Tab,
                             onClick = { onSelect(section) },
                         ),
-                    contentAlignment = Alignment.Center,
+                    shape = PillShape,
+                    color = if (isSelected) AmriGo.Primary else Color.Transparent,
+                    contentColor = if (isSelected) AmriGo.OnPrimary else AmriGo.OnSurfaceVariant,
+                    border = null,
                 ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = label,
+                            style = AmriGoType.Label,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -729,7 +753,7 @@ private fun LazyListScope.resourcesItems(
         }
 
         directory == null -> item(key = "resource-loading") {
-            LoadingBlock("Loading resources…")
+            DetailLoadingSkeleton()
         }
 
         directory.entries.isEmpty() -> item(key = "resource-empty") {
@@ -767,39 +791,58 @@ private fun ResourcePathBar(
     path: String,
     onNavigateUp: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp),
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "RESOURCES",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.tertiary,
-            )
-            Spacer(Modifier.height(3.dp))
+        Text(
+            text = "RESOURCES",
+            style = AmriGoType.Eyebrow,
+            color = AmriGo.OnSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = if (path.isBlank()) {
                     "All files"
                 } else {
                     "Resources / " + path.split('/').joinToString(" / ")
                 },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = AmriGoType.Title,
+                color = AmriGo.OnSurface,
+                modifier = Modifier.weight(1f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        if (path.isNotBlank()) {
-            Spacer(Modifier.width(8.dp))
-            TextButton(onClick = onNavigateUp) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(4.dp))
-                Text("Up")
+            if (path.isNotBlank()) {
+                Spacer(Modifier.width(8.dp))
+                Surface(
+                    onClick = onNavigateUp,
+                    shape = PillShape,
+                    color = AmriGo.SurfaceContainer,
+                    contentColor = AmriGo.OnSurface,
+                    border = BorderStroke(1.dp, AmriGo.Outline),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = "Up",
+                            style = AmriGoType.Chip,
+                        )
+                    }
+                }
             }
         }
     }
@@ -817,31 +860,25 @@ private fun ResourceRow(
             .clip(CardShape)
             .clickable(enabled = !downloading, onClick = onClick),
         shape = CardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (entry.isFolder) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                },
-                modifier = Modifier.size(40.dp),
+                shape = TileShape,
+                color = AmriGo.Surface,
+                contentColor = if (entry.isFolder) AmriGo.Primary else AmriGo.OnSurfaceVariant,
+                border = BorderStroke(1.dp, AmriGo.OutlineSubtle),
+                modifier = Modifier.size(44.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = if (entry.isFolder) FolderIcon else FileIcon,
                         contentDescription = null,
-                        tint = if (entry.isFolder) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -850,30 +887,27 @@ private fun ResourceRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = entry.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = AmriGoType.Title,
+                    color = AmriGo.OnSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = if (entry.isFolder) "Folder" else "Tap to open",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
                 )
             }
             Spacer(Modifier.width(8.dp))
             if (downloading) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                AmriGoLoadingIndicator(modifier = Modifier.size(18.dp))
             } else {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = AmriGo.OnSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -885,11 +919,23 @@ private fun LazyListScope.assignmentsItems(
     actions: SitesActions,
 ) {
     item(key = "assignments-label") {
-        Text(
-            text = "ASSIGNMENTS",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.tertiary,
-        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
+        ) {
+            Text(
+                text = "ASSIGNMENTS",
+                style = AmriGoType.Eyebrow,
+                color = AmriGo.OnSurfaceVariant,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "All assignments",
+                style = AmriGoType.Title,
+                color = AmriGo.OnSurface,
+            )
+        }
     }
 
     val assignments = state.assignments
@@ -913,7 +959,7 @@ private fun LazyListScope.assignmentsItems(
         }
 
         assignments == null -> item(key = "assignments-loading") {
-            LoadingBlock("Loading assignments…")
+            DetailLoadingSkeleton()
         }
 
         assignments.isEmpty() -> item(key = "assignments-empty") {
@@ -946,8 +992,9 @@ private fun AssignmentCard(
             .clip(CardShape)
             .clickable(onClick = onClick),
         shape = CardShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -956,25 +1003,25 @@ private fun AssignmentCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = assignment.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = AmriGoType.Title,
+                    color = AmriGo.OnSurface,
                 )
-                Spacer(Modifier.height(8.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatusChip(status = assignment.status)
-                    if (assignment.dueDate.isNotBlank()) {
-                        Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.height(10.dp))
+                StatusChip(status = assignment.status)
+                if (assignment.dueDate.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Filled.DateRange,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = AmriGo.OnSurfaceVariant,
                             modifier = Modifier.size(14.dp),
                         )
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text(
                             text = assignment.dueDate,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = AmriGoType.Caption,
+                            color = AmriGo.OnSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -985,7 +1032,8 @@ private fun AssignmentCard(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = AmriGo.OnSurfaceVariant,
+                modifier = Modifier.size(20.dp),
             )
         }
     }
@@ -997,24 +1045,30 @@ private fun StatusChip(status: String) {
     val submitted = text.startsWith("Submitted", ignoreCase = true)
     val draft = text.contains("Draft", ignoreCase = true)
     val container = when {
-        submitted -> MaterialTheme.colorScheme.primaryContainer
-        draft -> MaterialTheme.colorScheme.tertiaryContainer
-        else -> MaterialTheme.colorScheme.surfaceVariant
+        submitted -> AmriGo.Primary.copy(alpha = 0.15f)
+        draft -> AmriGo.Warning.copy(alpha = 0.15f)
+        else -> AmriGo.Surface
     }
     val content = when {
-        submitted -> MaterialTheme.colorScheme.onPrimaryContainer
-        draft -> MaterialTheme.colorScheme.onTertiaryContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+        submitted -> AmriGo.Primary
+        draft -> AmriGo.Warning
+        else -> AmriGo.OnSurfaceVariant
+    }
+    val border = when {
+        submitted -> AmriGo.Primary.copy(alpha = 0.35f)
+        draft -> AmriGo.Warning.copy(alpha = 0.35f)
+        else -> AmriGo.Outline
     }
     Surface(
         shape = PillShape,
         color = container,
         contentColor = content,
+        border = BorderStroke(1.dp, border),
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            style = AmriGoType.Chip,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1049,6 +1103,9 @@ private fun AssignmentDetailPane(
             onDismissRequest = {
                 if (!state.isSubmitting) showSubmitDialog = false
             },
+            containerColor = AmriGo.SurfaceRaised,
+            titleContentColor = AmriGo.OnSurface,
+            textContentColor = AmriGo.OnSurfaceVariant,
             title = { Text("Confirm final submission?") },
             text = {
                 Text(
@@ -1064,7 +1121,7 @@ private fun AssignmentDetailPane(
                     },
                     enabled = !state.isSubmitting,
                 ) {
-                    Text("Confirm Submit")
+                    Text("Confirm Submit", color = AmriGo.Primary)
                 }
             },
             dismissButton = {
@@ -1072,13 +1129,13 @@ private fun AssignmentDetailPane(
                     onClick = { showSubmitDialog = false },
                     enabled = !state.isSubmitting,
                 ) {
-                    Text("Cancel")
+                    Text("Cancel", color = AmriGo.OnSurfaceVariant)
                 }
             },
         )
     }
 
-    PullToRefreshBox(
+    AmriGoPullToRefreshBox(
         isRefreshing = state.isLoadingAssignment && detail != null,
         onRefresh = actions.refreshAssignment,
         modifier = Modifier.fillMaxSize(),
@@ -1086,7 +1143,7 @@ private fun AssignmentDetailPane(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 36.dp),
+            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "assignment-header") {
@@ -1121,7 +1178,7 @@ private fun AssignmentDetailPane(
                 }
 
                 detail == null -> item(key = "assignment-loading") {
-                    LoadingBlock("Loading assignment…")
+                    DetailLoadingSkeleton()
                 }
 
                 else -> assignmentDetailItems(
@@ -1176,8 +1233,8 @@ private fun LazyListScope.assignmentDetailItems(
             SectionCard(title = "INSTRUCTIONS") {
                 Text(
                     text = detail.instructions,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = AmriGoType.Body,
+                    color = AmriGo.OnSurface,
                 )
             }
         }
@@ -1216,28 +1273,9 @@ private fun LazyListScope.assignmentDetailItems(
 
     if (state.removedAttachmentIds.isNotEmpty()) {
         item(key = "staged-removal-notice") {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.tertiaryContainer,
-                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Warning,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "Removed files are hidden for now. Attach a replacement file, then tap Submit to save your draft.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
+            NoticeBanner(
+                text = "Removed files are hidden for now. Attach a replacement file, then tap Submit to save your draft.",
+            )
         }
     }
 
@@ -1252,7 +1290,22 @@ private fun LazyListScope.assignmentDetailItems(
                     label = { Text("Write your submission") },
                     minLines = 4,
                     maxLines = 10,
-                    shape = RoundedCornerShape(12.dp),
+                    shape = ControlShape,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = AmriGo.OnSurface,
+                        unfocusedTextColor = AmriGo.OnSurface,
+                        disabledTextColor = AmriGo.Muted,
+                        focusedContainerColor = AmriGo.Surface,
+                        unfocusedContainerColor = AmriGo.Surface,
+                        disabledContainerColor = AmriGo.Surface,
+                        cursorColor = AmriGo.Primary,
+                        focusedBorderColor = AmriGo.Primary,
+                        unfocusedBorderColor = AmriGo.Outline,
+                        disabledBorderColor = AmriGo.OutlineSubtle,
+                        focusedLabelColor = AmriGo.Primary,
+                        unfocusedLabelColor = AmriGo.OnSurfaceVariant,
+                        disabledLabelColor = AmriGo.Muted,
+                    ),
                 )
             }
         }
@@ -1303,51 +1356,42 @@ private fun AssignmentHeader(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        IconButton(onClick = onBack, enabled = !submitting) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back to assignments",
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
+        BackCircle(
+            onClick = onBack,
+            description = "Back to assignments",
+            enabled = !submitting,
+        )
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(top = 8.dp),
+                .padding(top = 2.dp),
         ) {
             Text(
                 text = eyebrow,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.tertiary,
+                style = AmriGoType.Eyebrow,
+                color = AmriGo.Primary,
             )
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                style = AmriGoType.Wordmark,
+                color = AmriGo.OnSurface,
                 modifier = Modifier.semantics { heading() },
             )
             if (status.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 StatusChip(status = status)
             }
         }
-        IconButton(onClick = onRefresh, enabled = !submitting) {
-            if (refreshing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = "Refresh assignment",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        CircleAction(
+            contentDescription = "Refresh assignment",
+            icon = Icons.Filled.Refresh,
+            loading = refreshing,
+            enabled = !submitting,
+            onClick = onRefresh,
+        )
     }
 }
 
@@ -1365,30 +1409,39 @@ private fun AssignmentSummaryCard(detail: AssignmentDetail) {
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = PanelShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             rows.forEachIndexed { index, (label, value) ->
                 if (index > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(AmriGo.OutlineSubtle),
+                    )
                 }
-                Row(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = AmriGoType.BodySmall,
+                        color = AmriGo.OnSurfaceVariant,
                         modifier = Modifier.weight(0.42f),
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(12.dp))
                     Text(
                         text = value,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        style = AmriGoType.Body,
+                        color = AmriGo.OnSurface,
+                        textAlign = TextAlign.End,
                         modifier = Modifier.weight(0.58f),
                     )
                 }
@@ -1404,15 +1457,16 @@ private fun SectionCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = PanelShape,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.tertiary,
+                style = AmriGoType.Eyebrow,
+                color = AmriGo.OnSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
             content()
@@ -1436,19 +1490,24 @@ private fun AttachmentsCard(
             if (attachments.isEmpty() && !emptyMessage.isNullOrBlank()) {
                 Text(
                     text = emptyMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = AmriGoType.BodySmall,
+                    color = AmriGo.OnSurfaceVariant,
                 )
             }
             attachments.forEachIndexed { index, attachment ->
                 if (index > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(AmriGo.OutlineSubtle),
+                    )
                 }
                 val downloading = downloadingUrl == attachment.url
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(ControlShape)
                         .clickable(enabled = enabled && !downloading) {
                             onOpen(attachment.url, attachment.name)
                         }
@@ -1458,37 +1517,33 @@ private fun AttachmentsCard(
                     Icon(
                         imageVector = FileIcon,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = AmriGo.OnSurfaceVariant,
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = attachment.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            style = AmriGoType.Body,
+                            color = AmriGo.OnSurface,
                         )
                         attachment.meta?.takeIf { it.isNotBlank() }?.let { meta ->
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = meta,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = AmriGoType.Caption,
+                                color = AmriGo.OnSurfaceVariant,
                             )
                         }
                     }
                     Spacer(Modifier.width(8.dp))
                     if (downloading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        AmriGoLoadingIndicator(modifier = Modifier.size(18.dp))
                     } else {
                         Text(
                             text = "Open",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.tertiary,
+                            style = AmriGoType.Chip,
+                            color = AmriGo.Primary,
                         )
                     }
                     if (canRemove && attachment.removeId != null && onRemove != null) {
@@ -1500,7 +1555,7 @@ private fun AttachmentsCard(
                             Icon(
                                 imageVector = Icons.Filled.Delete,
                                 contentDescription = "Remove ${attachment.name}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                tint = AmriGo.OnSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -1525,12 +1580,12 @@ private fun PendingFilesCard(
     val canAddMore = total < MAX_ATTACHMENTS && !isSubmitting
 
     SectionCard(title = "ATTACHMENTS (${total.coerceAtMost(MAX_ATTACHMENTS)}/$MAX_ATTACHMENTS)") {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (pendingFiles.isEmpty()) {
                 Text(
                     text = "Choose files to upload with your draft. Tap a chosen file to preview it before submitting.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = AmriGoType.BodySmall,
+                    color = AmriGo.OnSurfaceVariant,
                 )
             }
 
@@ -1539,8 +1594,8 @@ private fun PendingFilesCard(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .clip(ControlShape)
+                        .background(AmriGo.Surface)
                         .clickable(enabled = !isSubmitting && !downloading) {
                             onOpenPending(file.id)
                         }
@@ -1548,16 +1603,12 @@ private fun PendingFilesCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (downloading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
+                        AmriGoLoadingIndicator(modifier = Modifier.size(18.dp))
                     } else {
                         Icon(
                             imageVector = FileIcon,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = AmriGo.OnSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -1565,15 +1616,15 @@ private fun PendingFilesCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = file.name,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            style = AmriGoType.Body,
+                            color = AmriGo.OnSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = "Tap to preview · uploads with your draft",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = AmriGoType.Caption,
+                            color = AmriGo.OnSurfaceVariant,
                         )
                     }
                     IconButton(
@@ -1584,27 +1635,37 @@ private fun PendingFilesCard(
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = "Remove ${file.name}",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = AmriGo.OnSurfaceVariant,
                             modifier = Modifier.size(18.dp),
                         )
                     }
                 }
             }
 
-            Button(
+            OutlinedButton(
                 onClick = onPickFile,
                 enabled = canAddMore,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.heightIn(min = 42.dp),
+                shape = PillShape,
+                border = BorderStroke(1.dp, AmriGo.Outline),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = AmriGo.OnSurface,
+                    disabledContentColor = AmriGo.Muted,
                 ),
             ) {
+                Icon(
+                    imageVector = PaperclipIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
                 Text(
                     text = if (total >= MAX_ATTACHMENTS) {
                         "Up to $MAX_ATTACHMENTS files"
                     } else {
                         "Choose file"
                     },
+                    style = AmriGoType.Label,
                 )
             }
         }
@@ -1625,9 +1686,10 @@ private fun SubmitPanel(
         val submitted = detail.status.trim().startsWith("Submitted", ignoreCase = true)
         Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = PanelShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = CardShape,
+            color = AmriGo.SurfaceContainer,
+            contentColor = AmriGo.OnSurface,
+            border = BorderStroke(1.dp, AmriGo.Outline),
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
@@ -1636,8 +1698,8 @@ private fun SubmitPanel(
                         submitted -> "Submission recorded"
                         else -> "Submission unavailable"
                     },
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = AmriGoType.Title,
+                    color = AmriGo.OnSurface,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -1650,8 +1712,8 @@ private fun SubmitPanel(
 
                         else -> "AUMS isn't accepting a submission for this assignment right now."
                     },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = AmriGoType.BodySmall,
+                    color = AmriGo.OnSurfaceVariant,
                 )
             }
         }
@@ -1659,28 +1721,9 @@ private fun SubmitPanel(
     }
 
     if (submitArmed) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Warning,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "Draft saved. Tap Final Submit to review and confirm. Editing text or changing files starts a new draft step.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        }
+        NoticeBanner(
+            text = "Draft saved. Tap Final Submit to review and confirm. Editing text or changing files starts a new draft step.",
+        )
     }
 
     Button(
@@ -1688,39 +1731,47 @@ private fun SubmitPanel(
         enabled = enabled && !isSubmitting,
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 50.dp),
-        shape = RoundedCornerShape(16.dp),
+            .heightIn(min = 54.dp),
+        shape = PillShape,
         colors = if (submitArmed) {
             ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.tertiary,
-                contentColor = MaterialTheme.colorScheme.onTertiary,
+                containerColor = AmriGo.Warning,
+                contentColor = AmriGo.OnPrimary,
+                disabledContainerColor = AmriGo.Warning.copy(alpha = 0.5f),
+                disabledContentColor = AmriGo.OnPrimary.copy(alpha = 0.6f),
             )
         } else {
-            ButtonDefaults.buttonColors()
+            ButtonDefaults.buttonColors(
+                containerColor = AmriGo.Primary,
+                contentColor = AmriGo.OnPrimary,
+                disabledContainerColor = AmriGo.Primary.copy(alpha = 0.5f),
+                disabledContentColor = AmriGo.OnPrimary.copy(alpha = 0.6f),
+            )
         },
     ) {
         if (isSubmitting) {
-            CircularProgressIndicator(
+            AmriGoLoadingIndicator(
                 modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-                color = if (submitArmed) {
-                    MaterialTheme.colorScheme.onTertiary
-                } else {
-                    MaterialTheme.colorScheme.onPrimary
-                },
+                color = if (submitArmed) AmriGo.OnPrimary else AmriGo.OnPrimary,
             )
             Spacer(Modifier.width(10.dp))
-            Text(if (submitArmed) "Submitting…" else "Saving draft…")
+            Text(
+                text = if (submitArmed) "Submitting…" else "Saving draft…",
+                style = AmriGoType.Button,
+            )
         } else {
-            Text(if (submitArmed) "Final Submit" else "Submit")
+            Text(
+                text = if (submitArmed) "Final Submit" else "Submit",
+                style = AmriGoType.Button,
+            )
         }
     }
     if (!submitArmed) {
         Spacer(Modifier.height(4.dp))
         Text(
             text = "First tap saves your draft to AUMS. You'll review it and confirm before final submission.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = AmriGoType.Caption,
+            color = AmriGo.OnSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
@@ -1728,28 +1779,142 @@ private fun SubmitPanel(
 }
 
 // ---------------------------------------------------------------------------
-// Shared states & banners
+// Loading skeletons
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun LoadingBlock(message: String) {
+private fun SitesLoadingSkeleton() {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 44.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        CircularProgressIndicator(
-            modifier = Modifier.size(24.dp),
-            strokeWidth = 2.dp,
-            color = MaterialTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.height(14.dp))
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            SkeletonBlock(Modifier.width(160.dp).height(14.dp))
+            SkeletonBlock(Modifier.width(48.dp).height(12.dp))
+        }
+        repeat(5) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = CardShape,
+                color = AmriGo.SurfaceContainer,
+                border = BorderStroke(1.dp, AmriGo.Outline),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SkeletonBlock(Modifier.width(120.dp).height(18.dp))
+                    Spacer(Modifier.weight(1f))
+                    SkeletonBlock(Modifier.size(18.dp), CircleShape)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DetailLoadingSkeleton() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        SkeletonBlock(Modifier.width(96.dp).height(12.dp))
+        SkeletonBlock(Modifier.width(150.dp).height(16.dp))
+        repeat(3) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                shape = CardShape,
+                color = AmriGo.SurfaceContainer,
+                border = BorderStroke(1.dp, AmriGo.Outline),
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SkeletonBlock(Modifier.size(44.dp), TileShape)
+                    Spacer(Modifier.width(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SkeletonBlock(Modifier.width(150.dp).height(14.dp))
+                        SkeletonBlock(Modifier.width(80.dp).height(10.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shared controls, states & banners
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun BackCircle(
+    onClick: () -> Unit,
+    description: String,
+    enabled: Boolean = true,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier
+            .size(40.dp)
+            .semantics { contentDescription = description },
+        shape = CircleShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CircleAction(
+    contentDescription: String,
+    icon: ImageVector,
+    loading: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled && !loading,
+        modifier = Modifier
+            .size(40.dp)
+            .semantics { this.contentDescription = contentDescription },
+        shape = CircleShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurfaceVariant,
+        border = BorderStroke(1.dp, AmriGo.Outline),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            if (loading) {
+                AmriGoLoadingIndicator(modifier = Modifier.size(18.dp))
+            } else {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
     }
 }
 
@@ -1766,37 +1931,44 @@ private fun FullErrorBlock(
             .padding(horizontal = 8.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Surface(
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-            modifier = Modifier.size(52.dp),
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .background(AmriGo.Danger.copy(alpha = 0.12f), ControlShape),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Filled.Warning,
-                    contentDescription = null,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+            Icon(
+                imageVector = Icons.Filled.Warning,
+                contentDescription = null,
+                tint = AmriGo.Danger,
+                modifier = Modifier.size(22.dp),
+            )
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(16.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = AmriGoType.Wordmark,
+            color = AmriGo.OnSurface,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = errorText(error, detail),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = AmriGoType.Body,
+            color = AmriGo.OnSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(16.dp))
-        Button(onClick = onRetry) {
-            Text("Try again")
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = onRetry,
+            modifier = Modifier.height(46.dp),
+            shape = ControlShape,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = AmriGo.Primary,
+                contentColor = AmriGo.OnPrimary,
+            ),
+        ) {
+            Text("Try again", style = AmriGoType.Label)
         }
     }
 }
@@ -1811,15 +1983,15 @@ private fun EmptyBlock(title: String, body: String) {
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            style = AmriGoType.Wordmark,
+            color = AmriGo.OnSurface,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = AmriGoType.Body,
+            color = AmriGo.OnSurfaceVariant,
             textAlign = TextAlign.Center,
         )
     }
@@ -1832,31 +2004,66 @@ private fun InlineErrorBanner(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shape = ControlShape,
+        color = AmriGo.Danger.copy(alpha = 0.10f),
+        contentColor = AmriGo.Danger,
+        border = BorderStroke(1.dp, AmriGo.Danger.copy(alpha = 0.30f)),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 imageVector = Icons.Filled.Warning,
                 contentDescription = null,
+                tint = AmriGo.Danger,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(10.dp))
             Text(
                 text = message,
-                style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.weight(1f),
+                style = AmriGoType.BodySmall,
+                color = AmriGo.Danger,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(vertical = 8.dp),
             )
             if (onRetry != null) {
-                Spacer(Modifier.width(4.dp))
                 TextButton(onClick = onRetry) {
-                    Text("Retry", color = MaterialTheme.colorScheme.onErrorContainer)
+                    Text("Retry", style = AmriGoType.Label, color = AmriGo.Danger)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NoticeBanner(text: String) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = ControlShape,
+        color = AmriGo.Warning.copy(alpha = 0.10f),
+        contentColor = AmriGo.Warning,
+        border = BorderStroke(1.dp, AmriGo.Warning.copy(alpha = 0.30f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Warning,
+                contentDescription = null,
+                tint = AmriGo.Warning,
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .size(18.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = text,
+                style = AmriGoType.BodySmall,
+                color = AmriGo.Warning,
+            )
         }
     }
 }
@@ -1869,10 +2076,11 @@ private fun FileErrorBanner(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp),
+        shape = ControlShape,
+        color = AmriGo.Danger.copy(alpha = 0.10f),
+        contentColor = AmriGo.Danger,
+        border = BorderStroke(1.dp, AmriGo.Danger.copy(alpha = 0.30f)),
     ) {
         Row(
             modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
@@ -1881,18 +2089,21 @@ private fun FileErrorBanner(
             Icon(
                 imageVector = Icons.Filled.Warning,
                 contentDescription = null,
+                tint = AmriGo.Danger,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(10.dp))
             Text(
                 text = message,
-                style = MaterialTheme.typography.bodySmall,
+                style = AmriGoType.BodySmall,
+                color = AmriGo.Danger,
                 modifier = Modifier.weight(1f),
             )
             IconButton(onClick = onDismiss) {
                 Icon(
                     imageVector = Icons.Filled.Close,
                     contentDescription = "Dismiss",
+                    tint = AmriGo.Danger,
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -1904,13 +2115,15 @@ private fun FileErrorBanner(
 private fun SuccessBanner(message: String) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shape = ControlShape,
+        color = AmriGo.Primary.copy(alpha = 0.12f),
+        contentColor = AmriGo.Primary,
+        border = BorderStroke(1.dp, AmriGo.Primary.copy(alpha = 0.30f)),
     ) {
         Text(
             text = message,
-            style = MaterialTheme.typography.bodyMedium,
+            style = AmriGoType.Body,
+            color = AmriGo.Primary,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
         )
     }
