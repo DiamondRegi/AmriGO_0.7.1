@@ -167,6 +167,7 @@ class MainActivity : ComponentActivity() {
                                     profileFlow = app.observeStudentProfile(username),
                                     photoFlow = app.observeStudentPhoto(username),
                                     attendanceState = attendanceViewModel.state,
+                                    attendanceRepository = app.attendanceRepository(username),
                                     marksState = marksViewModel.state,
                                     sitesRepository = app.sitesRepository(username),
                                     seenDao = app.database.homeSeenDao(),
@@ -206,6 +207,9 @@ class MainActivity : ComponentActivity() {
                                         onOpenMarks = {
                                             marksViewModel.selectSection(MarksSection.MARKS)
                                             onSelectTab(BlinkTab.Marks)
+                                        },
+                                        onOpenSites = {
+                                            onSelectTab(BlinkTab.Sites)
                                         },
                                         onMarkSeen = homeViewModel::markSeen,
                                     )

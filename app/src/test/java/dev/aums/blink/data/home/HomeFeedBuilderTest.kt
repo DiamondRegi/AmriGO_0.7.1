@@ -275,6 +275,115 @@ class HomeFeedBuilderTest {
     }
 
     @Test
+    fun build_addsOverviewCountersAndUpcomingAssignments() {
+        val now = date(2026, Calendar.DECEMBER, 21, 12, 0)
+        val report = attendanceReport(
+            listOf(
+                course("26AIE111", held = 40.0, attended = 28.0), // 70%, danger
+                course("26MAT201", held = 40.0, attended = 38.0), // 95%, safe
+            ),
+        )
+        val grades = GradesReport(
+            semesterId = "590",
+            semesterLabel = "Semester 5",
+            status = "Result Published.",
+            entries = listOf(
+                GradeEntry("1", "26AIE111", "Artificial Intelligence", "2026-2027", "Theory", "O"),
+                GradeEntry("1", "26MAT201", "Mathematics III", "2026-2027", "Theory", "A"),
+            ),
+            fetchedAt = now,
+        )
+        val assignments = listOf(
+            HomeAssignment(
+                siteId = "s1",
+                courseCode = "26AIE111",
+                assignment = assignment(
+                    title = "Assignment 3",
+                    due = "25 Dec 2026 11:55 PM",
+                    open = "1 Dec 2026 10:00 AM",
+                ),
+            ),
+            HomeAssignment(
+                siteId = "s2",
+                courseCode = "26CSL201",
+                assignment = assignment(
+                    title = "Lab Record",
+                    due = "30 Dec 2026 11:55 PM",
+                    open = "1 Dec 2026 10:00 AM",
+                ),
+            ),
+        )
+
+        val feed = HomeFeedBuilder.build(
+            now = now,
+            attendance = report,
+            marks = null,
+            grades = grades,
+            assignments = assignments,
+            seenKeys = emptySet(),
+        )
+
+        val overview = feed.overview!!
+        assertEquals(2, overview.courseCount)
+        assertEquals(1, overview.atRiskCount)
+        assertEquals(2, overview.pendingAssignments)
+        assertEquals("9.00", overview.expectedSgpa?.formatted)
+        assertEquals(2, overview.expectedSgpa?.gradedCount)
+        assertEquals(66.0, feed.attendance!!.attendedClasses!!, 0.01)
+        assertEquals(80.0, feed.attendance!!.heldClasses!!, 0.01)
+        assertEquals(14.0, feed.attendance!!.absentClasses!!, 0.01)
+
+        assertEquals(listOf("Assignment 3"), feed.today.filterIsInstance<HomeFeedItem.AssignmentDue>().map { it.title })
+        assertEquals(listOf("Lab Record"), feed.upcoming.map { it.title })
+    }
+
+    @Test
+    fun build_emitsNewestMarkPerCourseAcrossComponents() {
+        val now = date(2026, Calendar.DECEMBER, 21, 12, 0)
+        val reportTime = date(2026, Calendar.DECEMBER, 21, 9, 0)
+        val marks = MarksReport(
+            semesterId = "590",
+            semesterLabel = "Semester 5",
+            courses = listOf(MarksCourse("26AIE111"), MarksCourse("26MAT201")),
+            components = listOf(
+                MarksComponent(
+                    examName = "Quiz 1",
+                    academicPeriod = "2026-2027",
+                    examType = "Regular",
+                    cells = listOf(
+                        MarkCell("8.0", 8.0, MarkCellStatus.SCORE),
+                        MarkCell("6.0", 6.0, MarkCellStatus.SCORE),
+                    ),
+                ),
+                MarksComponent(
+                    examName = "Midterm",
+                    academicPeriod = "2026-2027",
+                    examType = "Regular",
+                    cells = listOf(
+                        MarkCell("NP", null, MarkCellStatus.NOT_PUBLISHED),
+                        MarkCell("18.0", 18.0, MarkCellStatus.SCORE),
+                    ),
+                ),
+            ),
+            fetchedAt = reportTime,
+        )
+
+        val feed = HomeFeedBuilder.build(
+            now = now,
+            attendance = null,
+            marks = marks,
+            grades = null,
+            assignments = emptyList(),
+            seenKeys = emptySet(),
+        )
+
+        val marksItems = feed.today.filterIsInstance<HomeFeedItem.MarksPublished>()
+        assertEquals(2, marksItems.size)
+        assertEquals("Quiz 1" to "8.0", marksItems[0].componentLabel to marksItems[0].score)
+        assertEquals("Midterm" to "18.0", marksItems[1].componentLabel to marksItems[1].score)
+    }
+
+    @Test
     fun greetingFor_matchesTimeOfDay() {
         assertEquals("Good morning", HomeFeedBuilder.greetingFor(9))
         assertEquals("Good afternoon", HomeFeedBuilder.greetingFor(14))

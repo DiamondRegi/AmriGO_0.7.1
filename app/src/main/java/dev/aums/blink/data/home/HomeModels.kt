@@ -1,6 +1,7 @@
 package dev.aums.blink.data.home
 
 import dev.aums.blink.data.attendance.AttendanceCourse
+import dev.aums.blink.data.grades.ExpectedSgpa
 import dev.aums.blink.data.profile.StudentProfile
 import dev.aums.blink.data.sites.AssignmentSummary
 
@@ -22,6 +23,18 @@ data class HomeAttendanceSummary(
     val closeCourses: List<AttendanceCourse>,
     val semesterLabel: String,
     val fetchedAt: Long,
+    val attendedClasses: Double? = null,
+    val heldClasses: Double? = null,
+    val absentClasses: Double? = null,
+    val classesCanMiss: Int? = null,
+)
+
+/** At-a-glance semester counters shown as compact tiles on Home. */
+data class HomeOverview(
+    val courseCount: Int,
+    val atRiskCount: Int,
+    val expectedSgpa: ExpectedSgpa?,
+    val pendingAssignments: Int,
 )
 
 /** One assignment from the current term's course sites, with its site context. */
@@ -80,6 +93,8 @@ data class HomeFeed(
     val today: List<HomeFeedItem>,
     val earlier: List<HomeFeedItem>,
     val lastSyncedAt: Long?,
+    val upcoming: List<HomeFeedItem.AssignmentDue> = emptyList(),
+    val overview: HomeOverview? = null,
 )
 
 data class HomeUiState(
@@ -87,7 +102,9 @@ data class HomeUiState(
     val photo: ByteArray? = null,
     val greeting: String = "Good morning",
     val attendance: HomeAttendanceSummary? = null,
+    val overview: HomeOverview? = null,
     val today: List<HomeFeedItem> = emptyList(),
+    val upcoming: List<HomeFeedItem.AssignmentDue> = emptyList(),
     val earlier: List<HomeFeedItem> = emptyList(),
     val lastSyncedAt: Long? = null,
     val isSyncing: Boolean = true,

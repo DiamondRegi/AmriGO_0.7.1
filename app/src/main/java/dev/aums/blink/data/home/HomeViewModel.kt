@@ -3,6 +3,8 @@ package dev.aums.blink.data.home
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import dev.aums.blink.data.attendance.AttendanceRepository
+import dev.aums.blink.data.attendance.AttendanceReport
 import dev.aums.blink.data.attendance.AttendanceUiState
 import dev.aums.blink.data.cache.HomeSeenDao
 import dev.aums.blink.data.cache.CachedFeedSeenEntity
@@ -38,6 +40,7 @@ class HomeViewModel(
     private val profileFlow: Flow<StudentProfile?>,
     private val photoFlow: Flow<ByteArray?>,
     private val attendanceState: StateFlow<AttendanceUiState>,
+    private val attendanceRepository: AttendanceRepository,
     private val marksState: StateFlow<MarksUiState>,
     private val sitesRepository: SitesRepository,
     private val seenDao: HomeSeenDao,
@@ -56,6 +59,7 @@ class HomeViewModel(
     private var profile: StudentProfile? = null
     private var photo: ByteArray? = null
     private var attendance: AttendanceUiState = AttendanceUiState()
+    private var latestAttendance: AttendanceReport? = null
     private var marks: MarksUiState = MarksUiState()
 
     private var seenLoaded = false
@@ -78,8 +82,9 @@ class HomeViewModel(
             }
         }
         viewModelScope.launch {
-            attendanceState.collect {
-                attendance = it
+            attendanceState.collect { next ->
+                attendance = next
+                latestAttendance = resolveLatestAttendance(next)
                 recompute()
             }
         }
@@ -146,18 +151,38 @@ class HomeViewModel(
         }
     }
 
+    /**
+     * Home always reflects the newest published semester, even while the
+     * Attendance tab is showing an older one. The selected report is reused
+     * when it is already the latest; otherwise the latest report is read from
+     * the cache populated by the Attendance tab.
+     */
+    private suspend fun resolveLatestAttendance(state: AttendanceUiState): AttendanceReport? {
+        val latestId = state.semesters.lastOrNull()?.id ?: return state.report
+        if (state.report?.semesterId == latestId) return state.report
+        return try {
+            attendanceRepository.cachedReport(latestId)
+                ?: latestAttendance?.takeIf { it.semesterId == latestId }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            latestAttendance?.takeIf { it.semesterId == latestId }
+        }
+    }
+
     private fun recompute() {
         val now = clock()
         val currentProfile = profile
         val hour = Calendar.getInstance().apply { timeInMillis = now }
             .get(Calendar.HOUR_OF_DAY)
-        val courseNames = attendance.report?.courses
+        val attendanceReport = latestAttendance ?: attendance.report
+        val courseNames = attendanceReport?.courses
             ?.associate { course -> course.code to course.name }
             .orEmpty()
 
         var feed = HomeFeedBuilder.build(
             now = now,
-            attendance = attendance.report,
+            attendance = attendanceReport,
             marks = marks.report,
             grades = marks.grades.report,
             assignments = assignments.value,
@@ -168,14 +193,14 @@ class HomeViewModel(
         if (seenLoaded && !seeded) {
             // First ever Home load for this account: remember everything that
             // already exists so nothing is falsely flagged NEW.
-            val keys = (feed.today + feed.earlier).map { it.key }
+            val keys = (feed.today + feed.upcoming + feed.earlier).map { it.key }
             if (keys.isNotEmpty()) {
                 seenKeys = keys.toSet()
                 seeded = true
                 markSeen(keys)
                 feed = HomeFeedBuilder.build(
                     now = now,
-                    attendance = attendance.report,
+                    attendance = attendanceReport,
                     marks = marks.report,
                     grades = marks.grades.report,
                     assignments = assignments.value,
@@ -189,17 +214,20 @@ class HomeViewModel(
             marks.isSyncing ||
             marks.grades.isLoading ||
             isLoadingAssignments
-        val hasAnyData = attendance.report != null ||
+        val hasAnyData = attendanceReport != null ||
             marks.report != null ||
             marks.grades.report != null ||
             feed.today.isNotEmpty() ||
+            feed.upcoming.isNotEmpty() ||
             feed.earlier.isNotEmpty()
         _state.value = HomeUiState(
             profile = currentProfile,
             photo = photo,
             greeting = HomeFeedBuilder.greetingFor(hour),
             attendance = feed.attendance,
+            overview = feed.overview,
             today = feed.today,
+            upcoming = feed.upcoming,
             earlier = feed.earlier,
             lastSyncedAt = feed.lastSyncedAt,
             isSyncing = syncing,
@@ -308,6 +336,7 @@ class HomeViewModel(
         private val profileFlow: Flow<StudentProfile?>,
         private val photoFlow: Flow<ByteArray?>,
         private val attendanceState: StateFlow<AttendanceUiState>,
+        private val attendanceRepository: AttendanceRepository,
         private val marksState: StateFlow<MarksUiState>,
         private val sitesRepository: SitesRepository,
         private val seenDao: HomeSeenDao,
@@ -323,6 +352,7 @@ class HomeViewModel(
                     profileFlow = profileFlow,
                     photoFlow = photoFlow,
                     attendanceState = attendanceState,
+                    attendanceRepository = attendanceRepository,
                     marksState = marksState,
                     sitesRepository = sitesRepository,
                     seenDao = seenDao,

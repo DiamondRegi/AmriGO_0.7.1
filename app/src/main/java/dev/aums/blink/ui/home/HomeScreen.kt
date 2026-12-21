@@ -46,6 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,16 +67,21 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.aums.blink.R
+import dev.aums.blink.data.grades.ExpectedSgpa
 import dev.aums.blink.data.home.AttendanceSeverity
 import dev.aums.blink.data.home.HomeAttendanceSummary
 import dev.aums.blink.data.home.HomeFeedBuilder
 import dev.aums.blink.data.home.HomeFeedItem
+import dev.aums.blink.data.home.HomeOverview
 import dev.aums.blink.data.home.HomeUiState
+import dev.aums.blink.data.profile.ProgramBranchFormatter
 import dev.aums.blink.ui.components.AmriGoLoadingIndicator
 import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
 import dev.aums.blink.ui.components.StudentAvatar
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
+import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
 private val CardShape = RoundedCornerShape(24.dp)
@@ -95,6 +101,7 @@ fun HomeScreen(
     onOpenAssignment: (String) -> Unit,
     onOpenGrades: () -> Unit,
     onOpenMarks: () -> Unit,
+    onOpenSites: () -> Unit,
     onMarkSeen: (Collection<String>) -> Unit,
 ) {
     val listState = rememberLazyListState()
@@ -103,13 +110,20 @@ fun HomeScreen(
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 110
         }
     }
-    val now = remember(state.lastSyncedAt, state.today, state.earlier, state.isSyncing) {
-        System.currentTimeMillis()
+    val now by produceState(
+        initialValue = System.currentTimeMillis(),
+        key1 = state.lastSyncedAt,
+        key2 = state.isSyncing,
+    ) {
+        while (true) {
+            delay(30_000)
+            value = System.currentTimeMillis()
+        }
     }
     val displayName = state.profile?.name?.takeIf { it.isNotBlank() } ?: "Student"
 
-    LaunchedEffect(state.today, state.earlier) {
-        val keys = (state.today + state.earlier).map { it.key }
+    LaunchedEffect(state.today, state.upcoming, state.earlier) {
+        val keys = (state.today + state.upcoming + state.earlier).map { it.key }
         if (keys.isNotEmpty()) onMarkSeen(keys)
     }
 
@@ -168,9 +182,25 @@ fun HomeScreen(
                             greeting = state.greeting,
                             name = displayName,
                             rollNumber = state.profile?.rollNumber.orEmpty(),
-                            branch = state.profile?.programBranch.orEmpty(),
+                            branch = ProgramBranchFormatter.format(
+                                state.profile?.programBranch.orEmpty(),
+                            ),
                             semester = state.attendance?.semesterLabel,
                         )
+                    }
+
+                    if (!state.isInitialLoading) {
+                        state.overview?.let { overview ->
+                            item(key = "overview") {
+                                OverviewGrid(
+                                    overview = overview,
+                                    attendance = state.attendance,
+                                    onOpenAttendance = onOpenAttendance,
+                                    onOpenGrades = onOpenGrades,
+                                    onOpenSites = onOpenSites,
+                                )
+                            }
+                        }
                     }
 
                     item(key = "updates-header") {
@@ -186,8 +216,9 @@ fun HomeScreen(
                         item(key = "skeleton-grade") { SkeletonWideCard() }
                     } else {
                         val attendance = state.attendance
-                        val hasToday = attendance != null || state.today.isNotEmpty()
-                        if (!hasToday && state.earlier.isEmpty()) {
+                        val sgpa = state.overview?.expectedSgpa
+                        val hasToday = attendance != null || sgpa != null || state.today.isNotEmpty()
+                        if (!hasToday && state.upcoming.isEmpty() && state.earlier.isEmpty()) {
                             item(key = "empty") { EmptyFeedCard() }
                         }
 
@@ -198,6 +229,14 @@ fun HomeScreen(
                                     AttendanceCard(
                                         summary = summary,
                                         onClick = onOpenAttendance,
+                                    )
+                                }
+                            }
+                            sgpa?.let { expected ->
+                                item(key = "sgpa") {
+                                    SgpaCard(
+                                        sgpa = expected,
+                                        onClick = onOpenGrades,
                                     )
                                 }
                             }
@@ -219,6 +258,20 @@ fun HomeScreen(
                                             is HomeFeedItem.MarksPublished -> onOpenMarks
                                         }
                                     },
+                                )
+                            }
+                        }
+
+                        if (state.upcoming.isNotEmpty()) {
+                            item(key = "upcoming-label") { GroupLabel("Upcoming") }
+                            items(
+                                count = state.upcoming.size,
+                                key = { index -> state.upcoming[index].key },
+                            ) { index ->
+                                val item = state.upcoming[index]
+                                FeedCard(
+                                    item = item,
+                                    onClick = { onOpenAssignment(item.detailUrl) },
                                 )
                             }
                         }
@@ -347,6 +400,196 @@ private fun HeroBlock(
                 AccentPill(text = semester, color = AmriGo.Primary)
             }
         }
+    }
+}
+
+@Composable
+private fun OverviewGrid(
+    overview: HomeOverview,
+    attendance: HomeAttendanceSummary?,
+    onOpenAttendance: () -> Unit,
+    onOpenGrades: () -> Unit,
+    onOpenSites: () -> Unit,
+) {
+    val held = attendance?.heldClasses
+    val attended = attendance?.attendedClasses
+    val attendedValue = if (held != null && attended != null) {
+        "${formatClassCount(attended)}/${formatClassCount(held)}"
+    } else {
+        "—"
+    }
+    val attendedCaption = attendance?.absentClasses?.let { absent ->
+        "${formatClassCount(absent)} absent"
+    }
+    val sgpa = overview.expectedSgpa
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            StatTile(
+                modifier = Modifier.weight(1f),
+                label = "Classes attended",
+                value = attendedValue,
+                caption = attendedCaption,
+                onClick = onOpenAttendance,
+            )
+            StatTile(
+                modifier = Modifier.weight(1f),
+                label = "Courses",
+                value = if (overview.courseCount > 0) overview.courseCount.toString() else "—",
+                caption = when {
+                    overview.atRiskCount > 0 -> "${overview.atRiskCount} need attention"
+                    overview.courseCount > 0 -> "All above 75%"
+                    else -> null
+                },
+                onClick = onOpenAttendance,
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            StatTile(
+                modifier = Modifier.weight(1f),
+                label = "Expected SGPA",
+                value = sgpa?.formatted ?: "—",
+                caption = when {
+                    sgpa == null -> "No grades yet"
+                    sgpa.backlogCount > 0 ->
+                        "${sgpa.letter} · ${sgpa.backlogCount} backlog"
+
+                    else -> "${sgpa.letter} · ${sgpa.gradedCount} graded"
+                },
+                accent = sgpa?.let(::sgpaColor),
+                onClick = onOpenGrades,
+            )
+            StatTile(
+                modifier = Modifier.weight(1f),
+                label = "Open assignments",
+                value = overview.pendingAssignments.toString(),
+                caption = if (overview.pendingAssignments > 0) {
+                    "Across course sites"
+                } else {
+                    "Nothing pending"
+                },
+                onClick = onOpenSites,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatTile(
+    label: String,
+    value: String,
+    caption: String?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Color? = null,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = label,
+                style = AmriGoType.Caption,
+                color = AmriGo.OnSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = value,
+                style = AmriGoType.Wordmark,
+                color = accent ?: AmriGo.OnSurface,
+                maxLines = 1,
+            )
+            if (!caption.isNullOrBlank()) {
+                Text(
+                    text = caption,
+                    style = AmriGoType.Caption,
+                    color = accent ?: AmriGo.OnSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private fun sgpaColor(sgpa: ExpectedSgpa): Color =
+    if (sgpa.backlogCount > 0) AmriGo.Danger else AmriGo.Primary
+
+@Composable
+private fun SgpaCard(
+    sgpa: ExpectedSgpa,
+    onClick: () -> Unit,
+) {
+    val accent = sgpaColor(sgpa)
+    HomeCard(onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "EXPECTED SGPA",
+                    style = AmriGoType.Eyebrow,
+                    color = accent,
+                )
+                Text(
+                    text = sgpa.formatted,
+                    style = AmriGoType.Display,
+                    color = AmriGo.OnSurface,
+                )
+                Text(
+                    text = if (sgpa.backlogCount > 0) {
+                        "${sgpa.passedCount} passed · ${sgpa.backlogCount} backlog"
+                    } else {
+                        "Estimated from ${sgpa.gradedCount} graded " +
+                            if (sgpa.gradedCount == 1) "course" else "courses"
+                    },
+                    style = AmriGoType.BodySmall,
+                    color = AmriGo.OnSurfaceVariant,
+                )
+            }
+            Surface(
+                shape = ControlShape,
+                color = accent.copy(alpha = 0.15f),
+                contentColor = accent,
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
+            ) {
+                Text(
+                    text = sgpa.letter,
+                    style = AmriGoType.SgpaLetter,
+                    color = accent,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+private fun formatClassCount(value: Double): String {
+    val rounded = (value * 10.0).roundToInt() / 10.0
+    return if (rounded % 1.0 == 0.0) {
+        rounded.toLong().toString()
+    } else {
+        String.format(Locale.US, "%.1f", rounded)
     }
 }
 
@@ -518,6 +761,41 @@ private fun AttendanceCard(
                         style = AmriGoType.Caption,
                         color = severityColor,
                     )
+                }
+            }
+
+            val stats = buildList {
+                val held = summary.heldClasses
+                val attended = summary.attendedClasses
+                if (held != null && attended != null) {
+                    add("${formatClassCount(attended)} of ${formatClassCount(held)} classes")
+                }
+                summary.absentClasses?.let { absent ->
+                    add("${formatClassCount(absent)} absent")
+                }
+            }
+            if (stats.isNotEmpty() || summary.classesCanMiss != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stats.joinToString(" · "),
+                        style = AmriGoType.Caption,
+                        color = AmriGo.OnSurfaceVariant,
+                    )
+                    summary.classesCanMiss?.let { missable ->
+                        Text(
+                            text = when (missable) {
+                                0 -> "Can't miss any"
+                                1 -> "Can miss 1 class"
+                                else -> "Can miss $missable classes"
+                            },
+                            style = AmriGoType.Caption,
+                            color = AmriGo.OnSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

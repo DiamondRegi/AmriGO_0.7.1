@@ -166,8 +166,8 @@ Format:
 - `app/src/main/java/dev/aums/blink/ui/` — Compose theme, auth gate, AmriGO login screen (all six Stitch states), attendance/marks/settings screens, app shell, and `SessionViewModelStore`
 - `app/src/main/java/dev/aums/blink/ui/theme/AmriGoTheme.kt` — AmriGO brand colours, type scale, and bundled fonts shared across the app
 - `app/src/main/java/dev/aums/blink/ui/components/` — shared AmriGO UI: expressive pull-to-refresh/loading indicator, skeleton blocks, student avatar, folder/mood icons
-- `app/src/main/java/dev/aums/blink/ui/home/` — Home landing tab (overall attendance ring, low-course alerts, due/released assignments, published grades/marks, persisted NEW badges)
-- `app/src/main/java/dev/aums/blink/data/home/` — Home feed builder, HomeViewModel facade, severity/SGPA feed models
+- `app/src/main/java/dev/aums/blink/ui/home/` — Home landing tab (latest-published-semester attendance ring, at-a-glance tiles, expected SGPA card, low-course alerts, due/upcoming/released assignments, published grades/marks, persisted NEW badges)
+- `app/src/main/java/dev/aums/blink/data/home/` — Home feed builder, HomeViewModel facade, severity/SGPA/overview feed models (Home always reads the newest published attendance semester)
 - `app/src/main/java/dev/aums/blink/data/auth/` — CAS endpoints, login HTML parser, auth client, repository, ViewModel
 - `app/src/main/java/dev/aums/blink/data/secure/` — Android Keystore encryption, saved credentials, encrypted cookie jar
 - `app/src/main/java/dev/aums/blink/data/attendance/` — attendance endpoints, HTML parser, OkHttp API, cache-first repository, ViewModel
@@ -207,4 +207,4 @@ Release signing (local only, never commit):
 - Both match `.gitignore` (`keystore.properties`, `*.jks`). Back up the keystore and passwords safely; every future update for installed classmates must be signed with the same key.
 - Without `keystore.properties`, `app/build.gradle.kts` still configures `release` (R8 + resource shrinking) but leaves it unsigned. With the local file, `assembleRelease` produces the signed `app/build/outputs/apk/release/app-release.apk` (currently ~1.7 MB). Verify with `"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk`.
 - Release builds enable R8 minification and resource shrinking; debug builds use the default debug key. Debug and release installs cannot replace each other, so uninstall one before installing the other.
-- Current version: `versionCode = 26`, `versionName = "0.6.0"`; signed release APK is ~2.3 MB. Unit tests: 84 (`testDebugUnitTest`). Lint passes with 0 errors.
+- Current version: `versionCode = 27`, `versionName = "0.6.1"`; signed release APK is ~2.3 MB. Unit tests: 90 (`testDebugUnitTest`). Lint passes with 0 errors.

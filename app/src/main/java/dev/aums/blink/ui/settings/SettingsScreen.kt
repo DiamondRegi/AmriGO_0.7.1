@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.aums.blink.BuildConfig
 import dev.aums.blink.R
+import dev.aums.blink.data.profile.ProgramBranchFormatter
 import dev.aums.blink.data.settings.SettingsUiState
 import dev.aums.blink.ui.components.AmriGoLoadingIndicator
 import dev.aums.blink.ui.components.FolderIcon
@@ -288,7 +289,10 @@ private fun AccountCard(
                 ProfileRow(label = "Roll number", value = profile.rollNumber)
                 if (profile.programBranch.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
-                    ProfileRow(label = "Program & branch", value = profile.programBranch)
+                    ProfileRow(
+                        label = "Program & branch",
+                        value = ProgramBranchFormatter.format(profile.programBranch),
+                    )
                 }
                 Spacer(Modifier.height(8.dp))
                 ProfileRow(label = "AUMS username", value = username)

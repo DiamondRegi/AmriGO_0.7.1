@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.aums.blink.R
+import dev.aums.blink.data.profile.ProgramBranchFormatter
 import dev.aums.blink.data.profile.StudentProfile
 import dev.aums.blink.ui.components.StudentAvatar
 import dev.aums.blink.ui.theme.AmriGo
@@ -378,7 +379,9 @@ private fun ProfileMenuSheet(
                     ) {
                         if (!profile?.programBranch.isNullOrBlank()) {
                             Text(
-                                text = profile?.programBranch.orEmpty(),
+                                text = ProgramBranchFormatter.format(
+                                    profile?.programBranch.orEmpty(),
+                                ),
                                 style = AmriGoType.Caption,
                                 color = AmriGo.OnSurfaceVariant,
                             )

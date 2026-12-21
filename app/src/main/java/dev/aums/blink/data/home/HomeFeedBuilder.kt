@@ -3,9 +3,11 @@ package dev.aums.blink.data.home
 import dev.aums.blink.data.attendance.AttendanceCourse
 import dev.aums.blink.data.attendance.AttendanceReport
 import dev.aums.blink.data.attendance.weightedOverallPercentage
+import dev.aums.blink.data.grades.GradeCalculator
 import dev.aums.blink.data.grades.GradesReport
 import dev.aums.blink.data.marks.MarkCellStatus
 import dev.aums.blink.data.marks.MarksReport
+import dev.aums.blink.ui.components.RelativeTime
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -26,9 +28,10 @@ object HomeFeedBuilder {
     private const val DUE_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
     private const val RELEASE_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
     private const val MAX_DUE = 4
+    private const val MAX_UPCOMING = 4
     private const val MAX_RELEASED = 3
     private const val MAX_GRADES = 4
-    private const val MAX_MARKS = 3
+    private const val MAX_MARKS = 5
 
     fun parsePortalDate(raw: String): Long? {
         val trimmed = raw.trim()
@@ -76,6 +79,9 @@ object HomeFeedBuilder {
         val overall = report.overallPercentage
             ?: weightedOverallPercentage(report.courses)
             ?: scored.mapNotNull { it.percentage }.average()
+        val held = report.courses.sumOf { it.classesHeld ?: 0.0 }
+        val attended = report.courses.sumOf { it.classesAttended ?: 0.0 }
+        val hasTotals = held > 0.0
         return HomeAttendanceSummary(
             overallPercentage = overall,
             severity = severity,
@@ -83,6 +89,10 @@ object HomeFeedBuilder {
             closeCourses = close,
             semesterLabel = report.semesterLabel,
             fetchedAt = report.fetchedAt,
+            attendedClasses = if (hasTotals) attended else null,
+            heldClasses = if (hasTotals) held else null,
+            absentClasses = if (hasTotals) (held - attended).coerceAtLeast(0.0) else null,
+            classesCanMiss = scored.mapNotNull { classesCanMiss(it) }.minOrNull(),
         )
     }
 
@@ -96,7 +106,9 @@ object HomeFeedBuilder {
         courseNames: Map<String, String> = emptyMap(),
     ): HomeFeed {
         val items = mutableListOf<HomeFeedItem>()
-        items += assignmentItems(now, assignments, seenKeys)
+        val assignmentFeed = assignmentItems(now, assignments, seenKeys)
+        items += assignmentFeed.due
+        items += assignmentFeed.released
         items += gradeItems(grades, seenKeys)
         items += marksItems(marks, seenKeys, courseNames)
 
@@ -114,20 +126,59 @@ object HomeFeedBuilder {
             grades?.fetchedAt,
         ).maxOrNull()
 
+        val summary = attendanceSummary(attendance)
         return HomeFeed(
-            attendance = attendanceSummary(attendance),
+            attendance = summary,
             today = today,
+            upcoming = assignmentFeed.upcoming.sortedBy { it.eventAt }.take(MAX_UPCOMING),
             earlier = earlier,
             lastSyncedAt = synced,
+            overview = overview(
+                now = now,
+                attendance = attendance,
+                summary = summary,
+                grades = grades,
+                assignments = assignments,
+            ),
         )
     }
+
+    private fun overview(
+        now: Long,
+        attendance: AttendanceReport?,
+        summary: HomeAttendanceSummary?,
+        grades: GradesReport?,
+        assignments: List<HomeAssignment>,
+    ): HomeOverview? {
+        if (attendance == null && grades == null && assignments.isEmpty()) return null
+        val courses = attendance?.courses.orEmpty()
+        val pending = assignments.count { home ->
+            val assignment = home.assignment
+            if (assignment.isSubmitted) return@count false
+            val dueAt = parsePortalDate(assignment.dueDate)
+            dueAt != null && dueAt >= now
+        }
+        return HomeOverview(
+            courseCount = courses.size,
+            atRiskCount = summary?.let { it.lowCourses.size + it.closeCourses.size } ?: 0,
+            expectedSgpa = GradeCalculator.expectedSgpa(grades?.entries.orEmpty()),
+            pendingAssignments = pending,
+        )
+    }
+
+    private data class AssignmentFeed(
+        val due: List<HomeFeedItem.AssignmentDue>,
+        val upcoming: List<HomeFeedItem.AssignmentDue>,
+        val released: List<HomeFeedItem.AssignmentReleased>,
+    )
 
     private fun assignmentItems(
         now: Long,
         assignments: List<HomeAssignment>,
         seenKeys: Set<String>,
-    ): List<HomeFeedItem> {
+    ): AssignmentFeed {
         val dueItems = mutableListOf<HomeFeedItem.AssignmentDue>()
+        val upcomingItems = mutableListOf<HomeFeedItem.AssignmentDue>()
         val releasedItems = mutableListOf<HomeFeedItem.AssignmentReleased>()
 
         for (home in assignments) {
@@ -135,33 +186,56 @@ object HomeFeedBuilder {
             if (assignment.isSubmitted) continue
             val dueAt = parsePortalDate(assignment.dueDate)
             val openAt = parsePortalDate(assignment.openDate)
+            val releasedAt = openAt?.takeIf { openTime ->
+                openTime <= now && now - openTime <= RELEASE_WINDOW_MS
+            }
 
-            if (dueAt != null && dueAt >= now && dueAt - now <= DUE_WINDOW_MS) {
-                val key = "due:${assignment.detailUrl}"
-                dueItems += HomeFeedItem.AssignmentDue(
-                    key = key,
-                    eventAt = dueAt,
-                    isNew = key !in seenKeys,
-                    title = assignment.title,
-                    courseCode = home.courseCode,
-                    dueLabel = dueLabel(now, dueAt),
-                    detailUrl = assignment.detailUrl,
-                )
-            } else if (openAt != null && openAt <= now && now - openAt <= RELEASE_WINDOW_MS) {
-                val key = "release:${assignment.detailUrl}"
-                releasedItems += HomeFeedItem.AssignmentReleased(
-                    key = key,
-                    eventAt = openAt,
-                    isNew = key !in seenKeys,
-                    title = assignment.title,
-                    courseCode = home.courseCode,
-                    detailUrl = assignment.detailUrl,
-                )
+            when {
+                dueAt != null && dueAt >= now && dueAt - now <= DUE_WINDOW_MS -> {
+                    val key = "due:${assignment.detailUrl}"
+                    dueItems += HomeFeedItem.AssignmentDue(
+                        key = key,
+                        eventAt = dueAt,
+                        isNew = key !in seenKeys,
+                        title = assignment.title,
+                        courseCode = home.courseCode,
+                        dueLabel = dueLabel(now, dueAt),
+                        detailUrl = assignment.detailUrl,
+                    )
+                }
+
+                releasedAt != null -> {
+                    val key = "release:${assignment.detailUrl}"
+                    releasedItems += HomeFeedItem.AssignmentReleased(
+                        key = key,
+                        eventAt = releasedAt,
+                        isNew = key !in seenKeys,
+                        title = assignment.title,
+                        courseCode = home.courseCode,
+                        detailUrl = assignment.detailUrl,
+                    )
+                }
+
+                dueAt != null && dueAt > now + DUE_WINDOW_MS -> {
+                    val key = "due:${assignment.detailUrl}"
+                    upcomingItems += HomeFeedItem.AssignmentDue(
+                        key = key,
+                        eventAt = dueAt,
+                        isNew = key !in seenKeys,
+                        title = assignment.title,
+                        courseCode = home.courseCode,
+                        dueLabel = dueLabel(now, dueAt),
+                        detailUrl = assignment.detailUrl,
+                    )
+                }
             }
         }
 
-        return dueItems.sortedBy { it.eventAt }.take(MAX_DUE) +
-            releasedItems.sortedByDescending { it.eventAt }.take(MAX_RELEASED)
+        return AssignmentFeed(
+            due = dueItems.sortedBy { it.eventAt }.take(MAX_DUE),
+            upcoming = upcomingItems.sortedBy { it.eventAt },
+            released = releasedItems.sortedByDescending { it.eventAt }.take(MAX_RELEASED),
+        )
     }
 
     private fun gradeItems(
@@ -188,18 +262,20 @@ object HomeFeedBuilder {
         courseNames: Map<String, String>,
     ): List<HomeFeedItem> {
         val report = marks ?: return emptyList()
-        val component = report.components.lastOrNull { row ->
-            row.cells.any { it.status == MarkCellStatus.SCORE && it.value != null }
-        } ?: return emptyList()
-        val componentLabel = component.examName.ifBlank { component.examType }
-            .ifBlank { "Marks" }
+        val newestFirst = report.components.asReversed()
+        val items = mutableListOf<HomeFeedItem.MarksPublished>()
 
-        return report.courses.mapIndexedNotNull { index, course ->
-            val cell = component.cells.getOrNull(index) ?: return@mapIndexedNotNull null
-            if (cell.status != MarkCellStatus.SCORE || cell.value == null) return@mapIndexedNotNull null
-            val key = "marks:${report.semesterId}:${componentLabel}:" +
+        report.courses.forEachIndexed { index, course ->
+            val component = newestFirst.firstOrNull { candidate ->
+                val cell = candidate.cells.getOrNull(index)
+                cell != null && cell.status == MarkCellStatus.SCORE && cell.value != null
+            } ?: return@forEachIndexed
+            val cell = component.cells.getOrNull(index) ?: return@forEachIndexed
+            val componentLabel = component.examName.ifBlank { component.examType }
+                .ifBlank { "Marks" }
+            val key = "marks:${report.semesterId}:$componentLabel:" +
                 "${component.academicPeriod}:${course.code}:${cell.display}"
-            HomeFeedItem.MarksPublished(
+            items += HomeFeedItem.MarksPublished(
                 key = key,
                 eventAt = report.fetchedAt,
                 isNew = key !in seenKeys,
@@ -208,7 +284,8 @@ object HomeFeedBuilder {
                 componentLabel = componentLabel,
                 score = cell.display,
             )
-        }.take(MAX_MARKS)
+        }
+        return items.take(MAX_MARKS)
     }
 
     fun dueLabel(now: Long, dueAt: Long): String {
@@ -228,17 +305,7 @@ object HomeFeedBuilder {
 
     fun updatedLabel(now: Long, lastSyncedAt: Long?): String {
         if (lastSyncedAt == null) return "Not synced yet"
-        val diff = (now - lastSyncedAt).coerceAtLeast(0)
-        val minutes = diff / 60_000
-        return when {
-            minutes < 1 -> "Updated just now"
-            minutes < 60 -> "Updated $minutes min ago"
-            minutes < 24 * 60 -> {
-                val hours = minutes / 60
-                "Updated $hours ${if (hours == 1L) "hr" else "hrs"} ago"
-            }
-            else -> "Updated ${SimpleDateFormat(PATTERN_DAY, Locale.US).format(lastSyncedAt)}"
-        }
+        return RelativeTime.updatedLabel(now, lastSyncedAt)
     }
 
     private fun priority(item: HomeFeedItem): Int = when (item) {

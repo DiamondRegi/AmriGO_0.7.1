@@ -1,6 +1,5 @@
 package dev.aums.blink.ui.attendance
 
-import android.text.format.DateFormat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -43,6 +42,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -64,13 +65,12 @@ import dev.aums.blink.data.attendance.AttendanceSemesterOption
 import dev.aums.blink.data.attendance.AttendanceUiState
 import dev.aums.blink.data.attendance.weightedOverallPercentage
 import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
+import dev.aums.blink.ui.components.RelativeTime
 import dev.aums.blink.ui.components.SkeletonBlock
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.delay
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -259,7 +259,6 @@ private fun LoadingState(hasSemesterBar: Boolean) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     SkeletonBlock(Modifier.width(112.dp).height(12.dp))
-                    SkeletonBlock(Modifier.width(96.dp).height(12.dp))
                 }
                 SkeletonBlock(Modifier.size(176.dp), CircleShape)
                 SkeletonBlock(Modifier.width(152.dp).height(16.dp))
@@ -502,22 +501,11 @@ private fun OverallSummaryCard(
             modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "Overall attendance",
-                    style = AmriGoType.Body,
-                    color = AmriGo.OnSurfaceVariant,
-                )
-                Text(
-                    text = "Per-course 75% rule",
-                    style = AmriGoType.Caption,
-                    color = AmriGo.OnSurfaceVariant,
-                )
-            }
+            Text(
+                text = "Overall attendance",
+                style = AmriGoType.Body,
+                color = AmriGo.OnSurfaceVariant,
+            )
 
             AttendanceRing(
                 percentage = rounded ?: 0.0,
@@ -576,7 +564,7 @@ private fun OverallSummaryCard(
                     style = AmriGoType.Caption,
                     color = AmriGo.OnSurfaceVariant,
                 )
-                val updated = formatUpdated(fetchedAt)
+                val updated = rememberUpdatedLabel(fetchedAt)
                 if (updated != null) {
                     Text(
                         text = updated,
@@ -1115,7 +1103,7 @@ private fun EmptyReportMessage(
             color = AmriGo.OnSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        val updated = fetchedAt?.let(::formatUpdated)
+        val updated = if (fetchedAt != null) rememberUpdatedLabel(fetchedAt) else null
         if (updated != null) {
             Spacer(Modifier.height(8.dp))
             Text(
@@ -1313,18 +1301,14 @@ private fun formatCount(value: Double): String {
     }
 }
 
-private fun formatUpdated(fetchedAt: Long): String? {
+@Composable
+private fun rememberUpdatedLabel(fetchedAt: Long): String? {
     if (fetchedAt <= 0L) return null
-    return try {
-        val date = Date(fetchedAt)
-        val locale = Locale.getDefault()
-        val fetchedYear = Calendar.getInstance().apply { time = date }.get(Calendar.YEAR)
-        val currentYear = Calendar.getInstance().get(Calendar.YEAR)
-        val skeleton = if (fetchedYear == currentYear) "dMMMjm" else "dMMMyjm"
-        val pattern = DateFormat.getBestDateTimePattern(locale, skeleton)
-        val formatter = SimpleDateFormat(pattern, locale)
-        "Updated ${formatter.format(date)}"
-    } catch (_: Exception) {
-        null
+    val now by produceState(initialValue = System.currentTimeMillis(), key1 = fetchedAt) {
+        while (true) {
+            delay(30_000)
+            value = System.currentTimeMillis()
+        }
     }
+    return RelativeTime.updatedLabel(now, fetchedAt)
 }
