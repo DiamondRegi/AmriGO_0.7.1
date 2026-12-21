@@ -239,3 +239,16 @@
 - Changes: Home header right side is now a single 44dp slot at the top-right corner holding the gear (visible at rest) and the collapsed avatar overlaid on top; gear fades/scales out over the first ~35% of scroll while the small avatar fades/scales in, so the hero's large avatar scrolls up and hands off to the corner avatar. No avatar occupies header space at rest. Version bumped to `0.6.3` (`versionCode 29`).
 - Verification: Unit tests and release build pass.
 - Next: Install on device when reconnected and visually verify header handoff.
+
+## 2026-12-22 (v0.6.4 true scroll-driven avatar transform)
+- Feedback: the previous fade-in header avatar did not behave like a scroll-linked animation. Requested mapping scroll position directly to translate() and scale() so the same profile picture moves from the hero into the top-right corner.
+- Changes: removed the duplicated header avatar; the hero keeps a transparent 96dp slot measured in root coordinates, the header measures the top-right 44dp target slot, and a single overlay avatar is positioned with `Modifier.offset { IntOffset(...) }` plus `graphicsLayer { scaleX/scaleY }`. `collapseProgress` is derived from `firstVisibleItemScrollOffset / (heroCenter.y - headerCenter.y)`, so the avatar is translated 1:1 with the list while scaling from 96dp to 36dp; the Settings gear fades out over the first 35% of the travel. The header uses constant padding so the target stays fixed. Version bumped to `0.6.4` (`versionCode 30`).
+- Verification: compiled, 90 unit tests pass, release built and installed; screenshots confirm the avatar at the hero, mid-flight while scrolling, and docked in the top-right corner.
+- Next: Commit v0.6.4.
+
+## 2026-12-22 (v0.6.5 fix scroll avatar end-of-travel jump)
+- Feedback: the scroll-driven avatar animation skipped/jumped near the end.
+- Cause: the hero slot's root bounds were re-measured on every scroll frame (`onGloballyPositioned`) and combined with `firstVisibleItemScrollOffset`; once the slot started clipping under the LazyColumn viewport, the measured center drifted, corrupting the scroll→progress mapping near the end. The header lives in a separate Column from the scrolling body, so the measured slot must be the resting one.
+- Fix: capture the hero avatar center once at rest (and refresh it only when the list returns to offset 0); ignore measurements taken while scrolling. This keeps `collapseProgress` linear (`scrollOffset / travelDistance`) so the overlay avatar translates 1:1 with content and scales smoothly into the header corner with no jump. Version bumped to `0.6.5` (`versionCode 31`).
+- Verification: unit tests, lint, release build pass; installed and frame-checked scroll recording.
+- Next: Commit v0.6.5.

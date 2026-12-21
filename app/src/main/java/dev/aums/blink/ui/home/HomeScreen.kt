@@ -45,14 +45,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -60,6 +62,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -67,6 +72,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import dev.aums.blink.R
@@ -109,12 +115,31 @@ fun HomeScreen(
     onMarkSeen: (Collection<String>) -> Unit,
 ) {
     val listState = rememberLazyListState()
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    var heroAvatarCenter by remember { mutableStateOf<Offset?>(null) }
+    var headerAvatarCenter by remember { mutableStateOf<Offset?>(null) }
+
+    // Scroll-driven collapse: the distance the hero avatar travels is the same
+    // distance the list scrolls, so the avatar is translated 1:1 with the
+    // content while it scales down into the header corner.
     val collapseProgress by remember {
         derivedStateOf {
-            if (listState.firstVisibleItemIndex > 0) {
-                1f
+            val start = heroAvatarCenter
+            val end = headerAvatarCenter
+            if (start != null && end != null) {
+                val distance = (start.y - end.y).coerceAtLeast(1f)
+                val scrolled = if (listState.firstVisibleItemIndex > 0) {
+                    distance
+                } else {
+                    listState.firstVisibleItemScrollOffset.toFloat()
+                }
+                (scrolled / distance).coerceIn(0f, 1f)
             } else {
-                (listState.firstVisibleItemScrollOffset / 240f).coerceIn(0f, 1f)
+                if (listState.firstVisibleItemIndex > 0) {
+                    1f
+                } else {
+                    (listState.firstVisibleItemScrollOffset / 240f).coerceIn(0f, 1f)
+                }
             }
         }
     }
@@ -138,7 +163,8 @@ fun HomeScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AmriGo.Surface),
+            .background(AmriGo.Surface)
+            .onGloballyPositioned { rootOrigin = it.positionInRoot() },
     ) {
         // Subtle radial teal glow behind the hero.
         Box(
@@ -163,9 +189,10 @@ fun HomeScreen(
             HomeHeader(
                 progress = collapseProgress,
                 name = displayName,
-                photo = state.photo,
-                onOpenProfile = onOpenProfile,
                 onOpenSettings = onOpenSettings,
+                onAvatarTargetPositioned = { center ->
+                    if (headerAvatarCenter != center) headerAvatarCenter = center
+                },
             )
 
             AmriGoPullToRefreshBox(
@@ -190,13 +217,22 @@ fun HomeScreen(
                         HeroBlock(
                             greeting = state.greeting,
                             name = displayName,
-                            photo = state.photo,
                             rollNumber = state.profile?.rollNumber.orEmpty(),
                             branch = ProgramBranchFormatter.format(
                                 state.profile?.programBranch.orEmpty(),
                             ),
                             semester = state.attendance?.semesterLabel,
-                            onOpenProfile = onOpenProfile,
+                            onAvatarPositioned = { rect ->
+                                // Measure the resting hero slot once (and again when
+                                // back at the very top). Re-measuring while the list
+                                // scrolls feeds clipped bounds back into the mapping
+                                // and makes the avatar jump near the end.
+                                val atTop = listState.firstVisibleItemIndex == 0 &&
+                                    listState.firstVisibleItemScrollOffset == 0
+                                if (heroAvatarCenter == null || atTop) {
+                                    heroAvatarCenter = rect.center
+                                }
+                            },
                         )
                     }
 
@@ -314,6 +350,39 @@ fun HomeScreen(
                 }
             }
         }
+
+        // Single avatar rendered above the list. Its translate() and scale()
+        // are mapped directly from the scroll position, so the same picture
+        // physically travels from the hero into the header corner.
+        val start = heroAvatarCenter
+        val end = headerAvatarCenter
+        if (start != null && end != null) {
+            val density = LocalDensity.current
+            val avatarSizePx = with(density) { 96.dp.toPx() }
+            val progress = collapseProgress
+            val centerX = start.x + (end.x - start.x) * progress
+            val centerY = start.y + (end.y - start.y) * progress
+            val scale = 1f + (36f / 96f - 1f) * progress
+            Box(
+                modifier = Modifier
+                    .size(96.dp)
+                    .offset {
+                        IntOffset(
+                            (centerX - rootOrigin.x - avatarSizePx / 2f).roundToInt(),
+                            (centerY - rootOrigin.y - avatarSizePx / 2f).roundToInt(),
+                        )
+                    }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onOpenProfile)
+                    .semantics { contentDescription = "Open profile menu" },
+            ) {
+                StudentAvatar(photo = state.photo, name = displayName, size = 96.dp)
+            }
+        }
     }
 }
 
@@ -321,23 +390,15 @@ fun HomeScreen(
 private fun HomeHeader(
     progress: Float,
     name: String,
-    photo: ByteArray?,
-    onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
+    onAvatarTargetPositioned: (Offset) -> Unit,
 ) {
     val titleProgress = ((progress - 0.2f) / 0.55f).coerceIn(0f, 1f)
     val gearProgress = (progress / 0.35f).coerceIn(0f, 1f)
-    val avatarProgress = ((progress - 0.3f) / 0.5f).coerceIn(0f, 1f)
-    val avatarSize = lerp(38.dp, 34.dp, progress)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(
-                start = 20.dp,
-                end = 16.dp,
-                top = lerp(14.dp, 8.dp, progress),
-                bottom = lerp(6.dp, 4.dp, progress),
-            ),
+            .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -376,7 +437,11 @@ private fun HomeHeader(
             }
         }
         Box(
-            modifier = Modifier.size(44.dp),
+            modifier = Modifier
+                .size(44.dp)
+                .onGloballyPositioned { coords ->
+                    onAvatarTargetPositioned(coords.boundsInRoot().center)
+                },
             contentAlignment = Alignment.Center,
         ) {
             Box(
@@ -403,25 +468,6 @@ private fun HomeHeader(
                     modifier = Modifier.size(22.dp),
                 )
             }
-            Box(
-                modifier = Modifier
-                    .size(avatarSize)
-                    .graphicsLayer {
-                        alpha = avatarProgress
-                        val scale = 0.7f + avatarProgress * 0.3f
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .clip(CircleShape)
-                    .clickable(
-                        enabled = avatarProgress > 0.6f,
-                        role = Role.Button,
-                        onClick = onOpenProfile,
-                    )
-                    .semantics { contentDescription = "Open profile menu" },
-            ) {
-                StudentAvatar(photo = photo, name = name, size = avatarSize)
-            }
         }
     }
 }
@@ -430,11 +476,10 @@ private fun HomeHeader(
 private fun HeroBlock(
     greeting: String,
     name: String,
-    photo: ByteArray?,
     rollNumber: String,
     branch: String,
     semester: String?,
-    onOpenProfile: () -> Unit,
+    onAvatarPositioned: (Rect) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -464,14 +509,15 @@ private fun HeroBlock(
                     )
                 }
             }
+            // Transparent slot: the visible avatar is the scroll-driven overlay
+            // in HomeScreen, which starts exactly over this box.
             Box(
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onOpenProfile)
-                    .semantics { contentDescription = "Open profile menu" },
-            ) {
-                StudentAvatar(photo = photo, name = name, size = 96.dp)
-            }
+                    .size(96.dp)
+                    .onGloballyPositioned { coords ->
+                        onAvatarPositioned(coords.boundsInRoot())
+                    },
+            )
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,
