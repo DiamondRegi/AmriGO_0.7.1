@@ -164,10 +164,10 @@ private const val ShapeMorphMs = 620
 private const val ShapeAppearFraction = 0.2f
 private const val ShapeMorphStart = 0.45f
 private const val ShapeExitMs = 140
-private val ShapeStepMax = 18.dp
+private val ShapeStepMax = 17.6.dp
 private val ShapeRadiusMax = 6.dp
-private val ShapeRadiusMin = 2.dp
-private val DotRadiusScale = 0.68f
+private val ShapeRadiusMin = 2.2.dp
+private val DotRadiusScale = 0.82f
 private val CaretWidth = 1.5.dp
 private val CaretHeight = 20.dp
 

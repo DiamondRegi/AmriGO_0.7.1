@@ -192,3 +192,10 @@
 - Tried: Added `ExpressivePasswordMask` drawn on a `Canvas` inside `BrandField` (optional `maskContent` slot; real `BasicTextField` text and cursor become transparent while masked, preserving IME/autofill/password semantics). Per-character `Animatable` timelines pop the shape in (circle, square, triangle, diamond, pentagon, rounded hexagon by position — never by character), hold briefly, then morph the shape into `MaterialShapes.Circle` over 620ms; dots rest at 68% of the shape radius. Backspace scales the last character out; a custom blinking teal caret sits after the last shape; shapes turn `AmriGo.Error` on rejected credentials. Increased mask size per user request: shape radius up to 6dp, step up to 18dp, dots ~8dp, caret 20dp. Temporary preview harness (removed before commit) confirmed the animation and eye toggle.
 - Solved: `testDebugUnitTest` 66 tests / 0 failures, `lintDebug` 0 errors; release built (`versionCode 20`, `versionName 0.5.4`) and installed over v0.5.3 with data intact.
 - Next: Commit v0.5.4 and continue the redesign with the next section (Attendance).
+
+## 2026-12-21 (v0.5.5 bolder, tighter password dots)
+- Planned: Make the masked password characters read bolder and pull the spacing in slightly.
+- Problem / Error: The resting dots looked light and a little spread out compared with the reference.
+- Tried: Raised the resting dot scale from 0.68 to 0.82 of the shape radius (dots ~9.8dp at the 6dp cap), lifted the minimum shape radius to 2.2dp for long passwords, and reduced the mask step from 18dp to 17.6dp (about 1px tighter on the test device).
+- Solved: `testDebugUnitTest` 66 tests / 0 failures, `lintDebug` 0 errors; release built (`versionCode 21`, `versionName 0.5.5`) and installed over v0.5.4 with data intact.
+- Next: Commit v0.5.5 and continue the redesign with the next section (Attendance).
