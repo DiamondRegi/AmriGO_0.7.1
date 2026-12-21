@@ -1,15 +1,11 @@
 package dev.aums.blink.ui.home
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -25,10 +21,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +35,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
@@ -51,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -58,7 +58,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -66,6 +68,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import dev.aums.blink.R
 import dev.aums.blink.data.grades.ExpectedSgpa
 import dev.aums.blink.data.home.AttendanceSeverity
@@ -97,6 +100,7 @@ fun HomeScreen(
     state: HomeUiState,
     onRefresh: () -> Unit,
     onOpenProfile: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenAttendance: () -> Unit,
     onOpenAssignment: (String) -> Unit,
     onOpenGrades: () -> Unit,
@@ -105,9 +109,13 @@ fun HomeScreen(
     onMarkSeen: (Collection<String>) -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val collapsed by remember {
+    val collapseProgress by remember {
         derivedStateOf {
-            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 110
+            if (listState.firstVisibleItemIndex > 0) {
+                1f
+            } else {
+                (listState.firstVisibleItemScrollOffset / 240f).coerceIn(0f, 1f)
+            }
         }
     }
     val now by produceState(
@@ -153,10 +161,11 @@ fun HomeScreen(
 
         Column(modifier = Modifier.fillMaxSize()) {
             HomeHeader(
-                collapsed = collapsed,
+                progress = collapseProgress,
                 name = displayName,
                 photo = state.photo,
                 onOpenProfile = onOpenProfile,
+                onOpenSettings = onOpenSettings,
             )
 
             AmriGoPullToRefreshBox(
@@ -181,11 +190,13 @@ fun HomeScreen(
                         HeroBlock(
                             greeting = state.greeting,
                             name = displayName,
+                            photo = state.photo,
                             rollNumber = state.profile?.rollNumber.orEmpty(),
                             branch = ProgramBranchFormatter.format(
                                 state.profile?.programBranch.orEmpty(),
                             ),
                             semester = state.attendance?.semesterLabel,
+                            onOpenProfile = onOpenProfile,
                         )
                     }
 
@@ -308,15 +319,24 @@ fun HomeScreen(
 
 @Composable
 private fun HomeHeader(
-    collapsed: Boolean,
+    progress: Float,
     name: String,
     photo: ByteArray?,
     onOpenProfile: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
+    val titleProgress = ((progress - 0.2f) / 0.55f).coerceIn(0f, 1f)
+    val gearSlot = lerp(48.dp, 0.dp, progress)
+    val avatarSize = lerp(42.dp, 34.dp, progress)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+            .padding(
+                start = 20.dp,
+                end = lerp(20.dp, 16.dp, progress),
+                top = lerp(16.dp, 8.dp, progress),
+                bottom = lerp(8.dp, 4.dp, progress),
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -330,27 +350,76 @@ private fun HomeHeader(
                 contentDescription = null,
                 modifier = Modifier.size(28.dp),
             )
-            AnimatedContent(
-                targetState = collapsed,
-                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
-                label = "home-header-title",
-            ) { isCollapsed ->
+            Box(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isCollapsed) name else "AmriGO",
+                    text = "AmriGO",
+                    style = AmriGoType.Wordmark,
+                    color = AmriGo.OnSurface,
+                    maxLines = 1,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = 1f - titleProgress
+                        translationY = -titleProgress * 6.dp.toPx()
+                    },
+                )
+                Text(
+                    text = name,
                     style = AmriGoType.Wordmark,
                     color = AmriGo.OnSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = titleProgress
+                        translationY = (1f - titleProgress) * 8.dp.toPx()
+                    },
                 )
             }
         }
-        Box(
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onOpenProfile)
-                .semantics { contentDescription = "Open profile menu" },
-        ) {
-            StudentAvatar(photo = photo, name = name, size = 40.dp)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .width(gearSlot)
+                    .height(44.dp)
+                    .clipToBounds(),
+                contentAlignment = Alignment.CenterEnd,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .graphicsLayer {
+                            alpha = (1f - progress * 1.25f).coerceIn(0f, 1f)
+                            scaleX = 1f - progress * 0.35f
+                            scaleY = 1f - progress * 0.35f
+                        }
+                        .clip(CircleShape)
+                        .clickable(
+                            enabled = progress < 0.35f,
+                            role = Role.Button,
+                            onClick = onOpenSettings,
+                        )
+                        .semantics { contentDescription = "Open settings" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = null,
+                        tint = AmriGo.OnSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .graphicsLayer { alpha = titleProgress }
+                    .clip(CircleShape)
+                    .clickable(
+                        enabled = progress > 0.4f,
+                        role = Role.Button,
+                        onClick = onOpenProfile,
+                    )
+                    .semantics { contentDescription = "Open profile menu" },
+            ) {
+                StudentAvatar(photo = photo, name = name, size = avatarSize)
+            }
         }
     }
 }
@@ -359,29 +428,49 @@ private fun HomeHeader(
 private fun HeroBlock(
     greeting: String,
     name: String,
+    photo: ByteArray?,
     rollNumber: String,
     branch: String,
     semester: String?,
+    onOpenProfile: () -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            text = greeting,
-            style = AmriGoType.BodySmall,
-            color = AmriGo.OnSurfaceVariant,
-        )
-        Text(
-            text = name,
-            style = AmriGoType.Display,
-            color = AmriGo.OnSurface,
-        )
-        if (rollNumber.isNotBlank()) {
-            Text(
-                text = rollNumber,
-                style = AmriGoType.Mono,
-                color = AmriGo.OnSurfaceVariant,
-            )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = greeting,
+                    style = AmriGoType.BodySmall,
+                    color = AmriGo.OnSurfaceVariant,
+                )
+                Text(
+                    text = name,
+                    style = AmriGoType.Display,
+                    color = AmriGo.OnSurface,
+                )
+                if (rollNumber.isNotBlank()) {
+                    Text(
+                        text = rollNumber,
+                        style = AmriGoType.Mono,
+                        color = AmriGo.OnSurfaceVariant,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onOpenProfile)
+                    .semantics { contentDescription = "Open profile menu" },
+            ) {
+                StudentAvatar(photo = photo, name = name, size = 96.dp)
+            }
         }
-        Spacer(Modifier.height(2.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1009,11 +1098,19 @@ private fun GradeCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = "Grade published",
-                    style = AmriGoType.Caption,
-                    color = AmriGo.OnSurfaceVariant,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Grade published",
+                        style = AmriGoType.Caption,
+                        color = AmriGo.OnSurfaceVariant,
+                    )
+                    if (item.semesterLabel.isNotBlank()) {
+                        AccentPill(text = item.semesterLabel, color = AmriGo.Secondary)
+                    }
+                }
                 Text(
                     text = listOf(item.courseCode, item.courseName)
                         .filter { it.isNotBlank() }
@@ -1069,11 +1166,19 @@ private fun MarksCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(
-                    text = "${item.componentLabel} marks published",
-                    style = AmriGoType.Caption,
-                    color = AmriGo.OnSurfaceVariant,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Published",
+                        style = AmriGoType.Eyebrow,
+                        color = AmriGo.Primary,
+                    )
+                    if (item.semesterLabel.isNotBlank()) {
+                        AccentPill(text = item.semesterLabel, color = AmriGo.Secondary)
+                    }
+                }
                 Text(
                     text = listOf(item.courseCode, item.courseName.orEmpty())
                         .filter { it.isNotBlank() }
@@ -1083,19 +1188,13 @@ private fun MarksCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-            Surface(
-                shape = ControlShape,
-                color = AmriGo.Surface,
-                contentColor = AmriGo.OnSurface,
-                border = BorderStroke(1.dp, AmriGo.Outline),
-            ) {
-                Text(
-                    text = item.score,
-                    style = AmriGoType.Title,
-                    color = AmriGo.OnSurface,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                )
+                if (item.componentLabel.isNotBlank()) {
+                    Text(
+                        text = item.componentLabel,
+                        style = AmriGoType.Caption,
+                        color = AmriGo.OnSurfaceVariant,
+                    )
+                }
             }
         }
     }

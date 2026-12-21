@@ -75,6 +75,7 @@ sealed interface HomeFeedItem {
         val courseCode: String,
         val courseName: String,
         val grade: String,
+        val semesterLabel: String,
     ) : HomeFeedItem
 
     data class MarksPublished(
@@ -84,7 +85,7 @@ sealed interface HomeFeedItem {
         val courseCode: String,
         val courseName: String?,
         val componentLabel: String,
-        val score: String,
+        val semesterLabel: String,
     ) : HomeFeedItem
 }
 

@@ -188,11 +188,12 @@ class MainActivity : ComponentActivity() {
                                 username = username,
                                 semesterLabel = homeState.attendance?.semesterLabel,
                                 onLogout = authViewModel::logout,
-                                homeContent = { onOpenProfile, onSelectTab ->
+                                homeContent = { onOpenProfile, onOpenSettings, onSelectTab ->
                                     HomeScreen(
                                         state = homeState,
                                         onRefresh = homeViewModel::refresh,
                                         onOpenProfile = onOpenProfile,
+                                        onOpenSettings = onOpenSettings,
                                         onOpenAttendance = {
                                             onSelectTab(BlinkTab.Attendance)
                                         },

@@ -116,6 +116,7 @@ fun BlinkApp(
     onLogout: () -> Unit,
     homeContent: @Composable (
         onOpenProfile: () -> Unit,
+        onOpenSettings: () -> Unit,
         onSelectTab: (BlinkTab) -> Unit,
     ) -> Unit,
     attendanceContent: @Composable () -> Unit,
@@ -173,6 +174,7 @@ fun BlinkApp(
                 when (selectedTab) {
                     BlinkTab.Home -> homeContent(
                         { showProfileSheet = true },
+                        { showSettings = true },
                         { tab -> selectedTab = tab },
                     )
 

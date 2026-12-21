@@ -31,7 +31,7 @@ object HomeFeedBuilder {
     private const val MAX_UPCOMING = 4
     private const val MAX_RELEASED = 3
     private const val MAX_GRADES = 4
-    private const val MAX_MARKS = 5
+    private const val MAX_MARKS = 4
 
     fun parsePortalDate(raw: String): Long? {
         val trimmed = raw.trim()
@@ -252,6 +252,7 @@ object HomeFeedBuilder {
                 courseCode = entry.courseCode,
                 courseName = entry.courseName,
                 grade = entry.grade,
+                semesterLabel = report.semesterLabel,
             )
         }
     }
@@ -282,7 +283,7 @@ object HomeFeedBuilder {
                 courseCode = course.code,
                 courseName = courseNames[course.code],
                 componentLabel = componentLabel,
-                score = cell.display,
+                semesterLabel = report.semesterLabel,
             )
         }
         return items.take(MAX_MARKS)

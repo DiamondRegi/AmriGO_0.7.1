@@ -257,11 +257,12 @@ class HomeFeedBuilderTest {
         val grade = items.filterIsInstance<HomeFeedItem.GradePublished>().single()
         assertEquals("A+", grade.grade)
         assertEquals("Artificial Intelligence", grade.courseName)
+        assertEquals("Semester 5", grade.semesterLabel)
         assertTrue(grade.isNew)
 
         val marksItem = items.filterIsInstance<HomeFeedItem.MarksPublished>().single()
         assertEquals("Midterm", marksItem.componentLabel)
-        assertEquals("18.0", marksItem.score)
+        assertEquals("Semester 5", marksItem.semesterLabel)
         assertEquals("Mathematics III", marksItem.courseName)
     }
 
@@ -379,8 +380,9 @@ class HomeFeedBuilderTest {
 
         val marksItems = feed.today.filterIsInstance<HomeFeedItem.MarksPublished>()
         assertEquals(2, marksItems.size)
-        assertEquals("Quiz 1" to "8.0", marksItems[0].componentLabel to marksItems[0].score)
-        assertEquals("Midterm" to "18.0", marksItems[1].componentLabel to marksItems[1].score)
+        assertEquals("Quiz 1", marksItems[0].componentLabel)
+        assertEquals("Midterm", marksItems[1].componentLabel)
+        assertEquals("Semester 5", marksItems[0].semesterLabel)
     }
 
     @Test
