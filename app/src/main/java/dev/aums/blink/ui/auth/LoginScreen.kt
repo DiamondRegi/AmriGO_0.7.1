@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -165,9 +166,9 @@ private const val ShapeAppearFraction = 0.2f
 private const val ShapeMorphStart = 0.45f
 private const val ShapeExitMs = 140
 private val ShapeStepMax = 17.6.dp
-private val ShapeRadiusMax = 6.dp
-private val ShapeRadiusMin = 2.2.dp
-private val DotRadiusScale = 0.82f
+private val DotRadiusMax = 4.5.dp
+private val DotRadiusMin = 1.5.dp
+private val ShapeRadiusScale = 1.9f
 private val CaretWidth = 1.5.dp
 private val CaretHeight = 20.dp
 
@@ -508,7 +509,12 @@ private fun BrandField(
                 tint = AmriGo.OnSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
-            Box(modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                contentAlignment = Alignment.CenterStart,
+            ) {
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
@@ -645,8 +651,8 @@ private fun ExpressivePasswordMask(
             .clearAndSetSemantics { },
     ) {
         val step = (size.width / maxOf(count, 1)).coerceAtMost(ShapeStepMax.toPx())
-        val radius = (step * 0.34f).coerceIn(ShapeRadiusMin.toPx(), ShapeRadiusMax.toPx())
-        val dotRadius = radius * DotRadiusScale
+        val dotRadius = (step * 0.256f).coerceIn(DotRadiusMin.toPx(), DotRadiusMax.toPx())
+        val shapeRadius = dotRadius * ShapeRadiusScale
         val centerY = size.height / 2f
 
         for (index in 0 until count) {
@@ -655,13 +661,13 @@ private fun ExpressivePasswordMask(
             val morph = ((progress - ShapeMorphStart) / (1f - ShapeMorphStart))
                 .coerceIn(0f, 1f)
             val easedMorph = StateEase.transform(morph)
-            val currentRadius = radius + (dotRadius - radius) * easedMorph
-            val scale = 0.55f + 0.45f * appear
+            val currentRadius = shapeRadius + (dotRadius - shapeRadius) * easedMorph
+            val scale = 0.72f + 0.28f * appear
             drawMaskShape(
                 path = path,
                 morph = morphs[index % morphs.size],
                 progress = easedMorph,
-                centerX = index * step + step / 2f,
+                centerX = dotRadius + index * step,
                 centerY = centerY,
                 radius = currentRadius * scale,
                 color = color,
@@ -673,12 +679,12 @@ private fun ExpressivePasswordMask(
             val ghostMorph = ((ghostProgress - ShapeMorphStart) / (1f - ShapeMorphStart))
                 .coerceIn(0f, 1f)
             val easedGhostMorph = StateEase.transform(ghostMorph)
-            val ghostRadius = radius + (dotRadius - radius) * easedGhostMorph
+            val ghostRadius = shapeRadius + (dotRadius - shapeRadius) * easedGhostMorph
             drawMaskShape(
                 path = path,
                 morph = morphs[ghostIndex % morphs.size],
                 progress = easedGhostMorph,
-                centerX = ghostIndex * step + step / 2f,
+                centerX = dotRadius + ghostIndex * step,
                 centerY = centerY,
                 radius = ghostRadius * ghost.value,
                 color = color,
@@ -691,7 +697,7 @@ private fun ExpressivePasswordMask(
             val caretX = if (count == 0) {
                 0f
             } else {
-                (count * step + 2.dp.toPx())
+                (dotRadius * 2f + (count - 1) * step + 2.dp.toPx())
                     .coerceAtMost((size.width - caretWidth).coerceAtLeast(0f))
             }
             drawPasswordCaret(x = caretX, alpha = caretAlpha, color = color)
@@ -711,9 +717,11 @@ private fun DrawScope.drawMaskShape(
     alpha: Float,
 ) {
     morph.toPath(progress, path)
+    // MaterialShapes paths live in a unit box (0..1) with a top-left origin,
+    // so centre them on the draw point and scale the full unit span to 2 × radius.
     withTransform({
-        translate(centerX, centerY)
-        scale(radius, radius, pivot = Offset.Zero)
+        translate(centerX - radius, centerY - radius)
+        scale(radius * 2f, radius * 2f, pivot = Offset.Zero)
     }) {
         drawPath(path, color = color.copy(alpha = alpha))
     }

@@ -199,3 +199,17 @@
 - Tried: Raised the resting dot scale from 0.68 to 0.82 of the shape radius (dots ~9.8dp at the 6dp cap), lifted the minimum shape radius to 2.2dp for long passwords, and reduced the mask step from 18dp to 17.6dp (about 1px tighter on the test device).
 - Solved: `testDebugUnitTest` 66 tests / 0 failures, `lintDebug` 0 errors; release built (`versionCode 21`, `versionName 0.5.5`) and installed over v0.5.4 with data intact.
 - Next: Commit v0.5.5 and continue the redesign with the next section (Attendance).
+
+## 2026-12-21 (v0.5.6 larger password dots)
+- Planned: Increase the resting masked-dot radius per user request and verify on device.
+- Problem / Error: Resting dots (~9.8dp diameter) read smaller than the user wanted after v0.5.5.
+- Tried: Raised `DotRadiusScale` from 0.82 to 0.95 (dots ~11.4dp diameter at the 6dp cap) and lifted `ShapeRadiusMin` from 2.2dp to 2.6dp so long passwords stay bold.
+- Solved: `testDebugUnitTest` 66 tests / 0 failures, `lintDebug` 0 errors; release built (`versionCode 22`, `versionName 0.5.6`) and installed over v0.5.5 with data intact.
+- Next: Await visual confirmation from user, then commit v0.5.6 and continue the redesign with the next section (Attendance).
+
+## 2026-12-21 (v0.5.7–v0.5.9 password mask alignment and shape size)
+- Planned: Follow user tuning: dot scale `0.95 → 1.5` (v0.5.7), larger shape animation (v0.5.8), then fix the mask alignment ("Correct Align Password text", v0.5.9).
+- Problem / Error: Pixel measurement of the device screenshot showed the mask drawn off-centre: dots started ~9dp right of the text column and sat ~4dp low, and shapes rendered half-size. Root cause: `MaterialShapes` / `Morph.toPath` paths live in a unit box `(0..1)` with a top-left origin, while `drawMaskShape` translated to the centre and scaled by `radius` only (so the shape spanned `[center, center + radius]`, i.e. diameter = radius and offset by half a diameter). Also the mask Box was only as tall as the text line, not the field.
+- Tried: Fixed `drawMaskShape` to `translate(centerX - radius, centerY - radius)` + `scale(2 × radius)` so shapes are truly centred and full size; anchored `centerX = dotRadius + index * step` so the first dot's left edge lines up with the text/placeholder column; caret moved to `2 × dotRadius + (count - 1) × step + 2dp`; made the field Box `fillMaxHeight()` with `CenterStart` so text and mask share the field's vertical centre. Re-expressed sizes as real radii: `DotRadiusMax = 4.5dp` (same ~9dp diameter the user approved), `DotRadiusMin = 1.5dp`, `ShapeRadiusScale = 1.9f` → shapes render ~17dp diameter (was ~10dp), `step × 0.256` derives the dot radius so long passwords scale down cleanly.
+- Solved: `testDebugUnitTest` 66 tests / 0 failures, `lintDebug` 0 errors; release built (`versionCode 25`, `versionName 0.5.9`) and installed over v0.5.8 with data intact.
+- Next: Await user check of v0.5.9, then commit and continue the redesign with the next section (Attendance).
