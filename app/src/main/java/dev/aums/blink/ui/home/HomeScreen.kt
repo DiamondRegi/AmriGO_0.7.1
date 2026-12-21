@@ -326,16 +326,17 @@ private fun HomeHeader(
     onOpenSettings: () -> Unit,
 ) {
     val titleProgress = ((progress - 0.2f) / 0.55f).coerceIn(0f, 1f)
-    val gearSlot = lerp(48.dp, 0.dp, progress)
-    val avatarSize = lerp(42.dp, 34.dp, progress)
+    val gearProgress = (progress / 0.35f).coerceIn(0f, 1f)
+    val avatarProgress = ((progress - 0.3f) / 0.5f).coerceIn(0f, 1f)
+    val avatarSize = lerp(38.dp, 34.dp, progress)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
                 start = 20.dp,
-                end = lerp(20.dp, 16.dp, progress),
-                top = lerp(16.dp, 8.dp, progress),
-                bottom = lerp(8.dp, 4.dp, progress),
+                end = 16.dp,
+                top = lerp(14.dp, 8.dp, progress),
+                bottom = lerp(6.dp, 4.dp, progress),
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -374,45 +375,46 @@ private fun HomeHeader(
                 )
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier.size(44.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Box(
                 modifier = Modifier
-                    .width(gearSlot)
-                    .height(44.dp)
-                    .clipToBounds(),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .graphicsLayer {
-                            alpha = (1f - progress * 1.25f).coerceIn(0f, 1f)
-                            scaleX = 1f - progress * 0.35f
-                            scaleY = 1f - progress * 0.35f
-                        }
-                        .clip(CircleShape)
-                        .clickable(
-                            enabled = progress < 0.35f,
-                            role = Role.Button,
-                            onClick = onOpenSettings,
-                        )
-                        .semantics { contentDescription = "Open settings" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Settings,
-                        contentDescription = null,
-                        tint = AmriGo.OnSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
+                    .size(40.dp)
+                    .graphicsLayer {
+                        alpha = 1f - gearProgress
+                        scaleX = 1f - gearProgress * 0.35f
+                        scaleY = 1f - gearProgress * 0.35f
+                    }
+                    .clip(CircleShape)
+                    .clickable(
+                        enabled = gearProgress < 0.5f,
+                        role = Role.Button,
+                        onClick = onOpenSettings,
                     )
-                }
+                    .semantics { contentDescription = "Open settings" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Settings,
+                    contentDescription = null,
+                    tint = AmriGo.OnSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
             }
             Box(
                 modifier = Modifier
-                    .graphicsLayer { alpha = titleProgress }
+                    .size(avatarSize)
+                    .graphicsLayer {
+                        alpha = avatarProgress
+                        val scale = 0.7f + avatarProgress * 0.3f
+                        scaleX = scale
+                        scaleY = scale
+                    }
                     .clip(CircleShape)
                     .clickable(
-                        enabled = progress > 0.4f,
+                        enabled = avatarProgress > 0.6f,
                         role = Role.Button,
                         onClick = onOpenProfile,
                     )

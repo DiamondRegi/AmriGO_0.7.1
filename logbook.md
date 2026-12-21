@@ -233,3 +233,9 @@
 - Changes: `GradePublished`/`MarksPublished` gained `semesterLabel`; `HomeFeedBuilder` caps marks/grades at 4 and emits `Published` status without scores; `MarksCard` shows "Published" + semester pill + course + component, `GradeCard` shows a semester pill; `BlinkApp` passes `onOpenSettings` into `HomeScreen`; Home header uses scroll-driven `collapseProgress` (0..1 over 240px) with continuously animated title crossfade, shrinking gear slot, and collapsed-only avatar; hero shows a 96dp avatar right of the username; version bumped to `0.6.2` (`versionCode 28`).
 - Verification: unit tests pass (90), lint 0 errors (18 warnings, 1 hint), signed release built and installed; gear opens Settings directly, marks cards show 4 "Published" cards with semester tags, header collapses to name + small avatar on scroll. Large hero avatar change compiled and installed, but the device disconnected before the final screenshot could be captured.
 - Next: Verify large hero avatar layout on device when reconnected; commit v0.6.2.
+
+## 2026-12-22 (v0.6.3 Home header gear corner alignment / scroll avatar)
+- Requested: Settings gear should sit correctly in the top-right corner; the profile picture must not be fixed in the header while at the top — it should only move/appear into the top-right corner once scrolling starts.
+- Changes: Home header right side is now a single 44dp slot at the top-right corner holding the gear (visible at rest) and the collapsed avatar overlaid on top; gear fades/scales out over the first ~35% of scroll while the small avatar fades/scales in, so the hero's large avatar scrolls up and hands off to the corner avatar. No avatar occupies header space at rest. Version bumped to `0.6.3` (`versionCode 29`).
+- Verification: Unit tests and release build pass.
+- Next: Install on device when reconnected and visually verify header handoff.
