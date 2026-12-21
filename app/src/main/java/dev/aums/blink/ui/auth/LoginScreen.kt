@@ -6,7 +6,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.StartOffset
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
@@ -15,6 +18,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,23 +48,36 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.Text
+import androidx.compose.material3.toPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -68,6 +85,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -83,12 +101,14 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
+import androidx.graphics.shapes.Morph
 import dev.aums.blink.R
 import dev.aums.blink.data.auth.AuthError
 import dev.aums.blink.data.auth.AuthState
 import dev.aums.blink.data.auth.PortalEndpoints
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
+import kotlinx.coroutines.launch
 
 /*
  * AmriGO sign-in surface, built natively from the Stitch sign-in designs.
@@ -135,6 +155,21 @@ private val FieldBorderWidth = 1.dp
 private const val ErrorRevealMs = 240
 private const val ErrorUnrevealMs = 180
 private val ErrorGap = 12.dp
+
+/**
+ * Expressive password mask: a typed character pops in as a geometric shape,
+ * holds briefly, then morphs back into the normal password dot.
+ */
+private const val ShapeMorphMs = 620
+private const val ShapeAppearFraction = 0.2f
+private const val ShapeMorphStart = 0.45f
+private const val ShapeExitMs = 140
+private val ShapeStepMax = 18.dp
+private val ShapeRadiusMax = 6.dp
+private val ShapeRadiusMin = 2.dp
+private val DotRadiusScale = 0.68f
+private val CaretWidth = 1.5.dp
+private val CaretHeight = 20.dp
 
 /** 180ms cubic-bezier(0.2, 0, 0, 1), the toggle-slide transition. */
 private val ToggleEase = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
@@ -317,6 +352,18 @@ fun LoginScreen(
                                 } else {
                                     PasswordVisualTransformation()
                                 },
+                                maskContent = if (!passwordVisible && password.isNotEmpty()) {
+                                    {
+                                        ExpressivePasswordMask(
+                                            count = password.length,
+                                            focused = passwordFocused,
+                                            invalid = credentialsRejected,
+                                            enabled = !isSubmitting,
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Password,
                                     imeAction = ImeAction.Done,
@@ -418,6 +465,7 @@ private fun BrandField(
     modifier: Modifier = Modifier,
     horizontalShake: () -> Float = { 0f },
     visualTransformation: VisualTransformation = VisualTransformation.None,
+    maskContent: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val borderColor by animateColorAsState(
@@ -460,37 +508,230 @@ private fun BrandField(
                 tint = AmriGo.OnSurfaceVariant,
                 modifier = Modifier.size(20.dp),
             )
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = modifier
-                    .weight(1f)
-                    .focusRequester(focusRequester),
-                enabled = !readOnly,
-                readOnly = readOnly,
-                singleLine = true,
-                textStyle = AmriGoType.Body.copy(color = AmriGo.OnSurface),
-                cursorBrush = SolidColor(AmriGo.Primary),
-                visualTransformation = visualTransformation,
-                keyboardOptions = keyboardOptions,
-                keyboardActions = keyboardActions,
-                decorationBox = { innerTextField ->
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (value.isEmpty()) {
-                            Text(
-                                text = placeholder,
-                                style = AmriGoType.Body,
-                                color = AmriGo.OnSurfaceVariant,
-                                maxLines = 1,
-                            )
+            Box(modifier = Modifier.weight(1f)) {
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    modifier = modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                    enabled = !readOnly,
+                    readOnly = readOnly,
+                    singleLine = true,
+                    textStyle = AmriGoType.Body.copy(
+                        color = if (maskContent == null) AmriGo.OnSurface else Color.Transparent,
+                    ),
+                    cursorBrush = if (maskContent == null) {
+                        SolidColor(AmriGo.Primary)
+                    } else {
+                        SolidColor(Color.Transparent)
+                    },
+                    visualTransformation = visualTransformation,
+                    keyboardOptions = keyboardOptions,
+                    keyboardActions = keyboardActions,
+                    decorationBox = { innerTextField ->
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (value.isEmpty()) {
+                                Text(
+                                    text = placeholder,
+                                    style = AmriGoType.Body,
+                                    color = AmriGo.OnSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                            innerTextField()
                         }
-                        innerTextField()
+                    },
+                )
+                if (maskContent != null) {
+                    Box(modifier = Modifier.matchParentSize()) {
+                        maskContent()
                     }
-                },
-            )
+                }
+            }
             trailing?.invoke()
         }
     }
+}
+
+/**
+ * Material 3 Expressive password mask: one geometric shape per typed character.
+ *
+ * Shapes are chosen by position, never by the character itself, so repeated
+ * letters or digits never produce repeated shapes and the mask leaks nothing
+ * beyond the password length (which dots already revealed). Only the newest
+ * shape morphs in; backspace scales the last shape out.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun ExpressivePasswordMask(
+    count: Int,
+    focused: Boolean,
+    invalid: Boolean,
+    enabled: Boolean,
+) {
+    val shapes = remember {
+        listOf(
+            MaterialShapes.Circle,
+            MaterialShapes.Square,
+            MaterialShapes.Triangle,
+            MaterialShapes.Diamond,
+            MaterialShapes.Pentagon,
+            MaterialShapes.Cookie6Sided,
+        )
+    }
+    // Every geometric shape morphs back into a plain dot (Circle).
+    val morphs = remember(shapes) {
+        shapes.map { Morph(it, MaterialShapes.Circle) }
+    }
+
+    val color = if (invalid) AmriGo.Error else AmriGo.Primary
+    val scope = rememberCoroutineScope()
+    val animations = remember {
+        mutableStateMapOf<Int, Animatable<Float, AnimationVector1D>>().apply {
+            repeat(count) { put(it, Animatable(1f)) }
+        }
+    }
+    val ghost = remember { Animatable(0f) }
+    var ghostIndex by remember { mutableIntStateOf(-1) }
+    var ghostProgress by remember { mutableStateOf(1f) }
+    var previousCount by remember { mutableIntStateOf(count) }
+
+    LaunchedEffect(count) {
+        val previous = previousCount
+        previousCount = count
+        when {
+            count > previous -> {
+                ghostIndex = -1
+                for (index in previous until count) {
+                    val animation = Animatable(0f)
+                    animations[index] = animation
+                    scope.launch {
+                        animation.animateTo(
+                            targetValue = 1f,
+                            animationSpec = tween(
+                                durationMillis = ShapeMorphMs,
+                                easing = LinearEasing,
+                            ),
+                        )
+                    }
+                }
+            }
+            count < previous -> {
+                ghostIndex = count
+                ghostProgress = animations[count]?.value ?: 1f
+                ghost.snapTo(1f)
+                ghost.animateTo(0f, tween(ShapeExitMs, easing = StateEase))
+                ghostIndex = -1
+                animations.keys.filter { it >= count }.forEach { animations.remove(it) }
+            }
+        }
+    }
+
+    val caretAlpha by rememberInfiniteTransition(label = "passwordCaret").animateFloat(
+        initialValue = 1f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 530, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "passwordCaretAlpha",
+    )
+
+    val path = remember { Path() }
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .clearAndSetSemantics { },
+    ) {
+        val step = (size.width / maxOf(count, 1)).coerceAtMost(ShapeStepMax.toPx())
+        val radius = (step * 0.34f).coerceIn(ShapeRadiusMin.toPx(), ShapeRadiusMax.toPx())
+        val dotRadius = radius * DotRadiusScale
+        val centerY = size.height / 2f
+
+        for (index in 0 until count) {
+            val progress = animations[index]?.value ?: 1f
+            val appear = (progress / ShapeAppearFraction).coerceIn(0f, 1f)
+            val morph = ((progress - ShapeMorphStart) / (1f - ShapeMorphStart))
+                .coerceIn(0f, 1f)
+            val easedMorph = StateEase.transform(morph)
+            val currentRadius = radius + (dotRadius - radius) * easedMorph
+            val scale = 0.55f + 0.45f * appear
+            drawMaskShape(
+                path = path,
+                morph = morphs[index % morphs.size],
+                progress = easedMorph,
+                centerX = index * step + step / 2f,
+                centerY = centerY,
+                radius = currentRadius * scale,
+                color = color,
+                alpha = 0.4f + 0.6f * appear,
+            )
+        }
+
+        if (ghostIndex >= 0) {
+            val ghostMorph = ((ghostProgress - ShapeMorphStart) / (1f - ShapeMorphStart))
+                .coerceIn(0f, 1f)
+            val easedGhostMorph = StateEase.transform(ghostMorph)
+            val ghostRadius = radius + (dotRadius - radius) * easedGhostMorph
+            drawMaskShape(
+                path = path,
+                morph = morphs[ghostIndex % morphs.size],
+                progress = easedGhostMorph,
+                centerX = ghostIndex * step + step / 2f,
+                centerY = centerY,
+                radius = ghostRadius * ghost.value,
+                color = color,
+                alpha = ghost.value,
+            )
+        }
+
+        if (focused && enabled) {
+            val caretWidth = CaretWidth.toPx()
+            val caretX = if (count == 0) {
+                0f
+            } else {
+                (count * step + 2.dp.toPx())
+                    .coerceAtMost((size.width - caretWidth).coerceAtLeast(0f))
+            }
+            drawPasswordCaret(x = caretX, alpha = caretAlpha, color = color)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun DrawScope.drawMaskShape(
+    path: Path,
+    morph: Morph,
+    progress: Float,
+    centerX: Float,
+    centerY: Float,
+    radius: Float,
+    color: Color,
+    alpha: Float,
+) {
+    morph.toPath(progress, path)
+    withTransform({
+        translate(centerX, centerY)
+        scale(radius, radius, pivot = Offset.Zero)
+    }) {
+        drawPath(path, color = color.copy(alpha = alpha))
+    }
+}
+
+private fun DrawScope.drawPasswordCaret(
+    x: Float,
+    alpha: Float,
+    color: Color,
+) {
+    val caretWidth = CaretWidth.toPx()
+    val caretHeight = CaretHeight.toPx()
+    drawRoundRect(
+        color = color.copy(alpha = alpha),
+        topLeft = Offset(x, (size.height - caretHeight) / 2f),
+        size = Size(caretWidth, caretHeight),
+        cornerRadius = CornerRadius(caretWidth / 2f),
+    )
 }
 
 @Composable
