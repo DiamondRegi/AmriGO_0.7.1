@@ -208,15 +208,13 @@ class HomeFeedBuilderTest {
             seenAt = mapOf("due:https://aums/a3" to now - 60_000),
         )
 
-        val due = feed.today.single() as HomeFeedItem.AssignmentUpdate
+        val due = feed.assignments.single { it.title == "Assignment 3" }
         assertEquals("Assignment 3", due.title)
         assertEquals(HomeAssignmentStatus.PENDING, due.status)
         assertEquals("Due today · 11:55 PM", due.statusLabel)
         assertFalse(due.isNew)
 
-        assertEquals(1, feed.upcoming.size)
-        val upcoming = feed.upcoming.single()
-        assertEquals("Lab Record", upcoming.title)
+        val upcoming = feed.assignments.single { it.title == "Lab Record" }
         assertEquals("26CSL201", upcoming.courseCode)
         assertTrue(upcoming.isNew)
     }
@@ -276,7 +274,7 @@ class HomeFeedBuilderTest {
             assignments = assignments,
             seenAt = emptyMap(),
         )
-        val all = feed.today + feed.earlier
+        val all = feed.assignments
 
         val submitted = all.filterIsInstance<HomeFeedItem.AssignmentUpdate>()
             .filter { it.status == HomeAssignmentStatus.SUBMITTED }
@@ -302,7 +300,7 @@ class HomeFeedBuilderTest {
         assertEquals(HomeAssignmentStatus.PENDING, overdue.status)
         assertEquals("OVERDUE · Due 19 Dec", overdue.statusLabel)
 
-        assertTrue(all.none { it is HomeFeedItem.AssignmentUpdate && it.title == "Old done" })
+        assertTrue(all.none { it.title == "Old done" })
     }
 
     @Test
@@ -326,10 +324,7 @@ class HomeFeedBuilderTest {
             assignments = assignments,
             seenAt = emptyMap(),
         )
-        assertEquals(
-            5,
-            (feed.today + feed.earlier).count { it is HomeFeedItem.AssignmentUpdate },
-        )
+        assertEquals(5, feed.assignments.size)
     }
 
     @Test
@@ -438,7 +433,7 @@ class HomeFeedBuilderTest {
             seenAt = seenAt,
         )
 
-        val items = feed.today + feed.earlier
+        val items = feed.assignments + feed.updates
 
         val gradeSummary = items.filterIsInstance<HomeFeedItem.GradesSummary>().single()
         assertEquals(listOf("26AIE111"), gradeSummary.courseCodes)
@@ -496,7 +491,7 @@ class HomeFeedBuilderTest {
             seenAt = seenAt,
         )
 
-        val items = feed.today + feed.earlier
+        val items = feed.assignments + feed.updates
         assertTrue(items.none { it is HomeFeedItem.MarksSummary })
         assertTrue(items.none { it is HomeFeedItem.GradesSummary })
     }
@@ -557,10 +552,9 @@ class HomeFeedBuilderTest {
         assertEquals(14.0, attendance.absentClasses!!, 0.01)
 
         assertEquals(
-            listOf("Assignment 3"),
-            feed.today.filterIsInstance<HomeFeedItem.AssignmentUpdate>().map { it.title },
+            listOf("Assignment 3", "Lab Record"),
+            feed.assignments.map { it.title },
         )
-        assertEquals(listOf("Lab Record"), feed.upcoming.map { it.title })
     }
 
     @Test
@@ -596,9 +590,11 @@ class HomeFeedBuilderTest {
             seenAt = emptyMap(),
         )
         assertEquals(1, feed.overview!!.pendingAssignments)
-        assertEquals(listOf("Lab Exercise 3 - CSS Basics"), feed.upcoming.map { it.title })
-        val submitted = (feed.today + feed.earlier)
-            .filterIsInstance<HomeFeedItem.AssignmentUpdate>()
+        assertEquals(
+            listOf("Lab Exercise 3 - CSS Basics", "Lab 3.0"),
+            feed.assignments.map { it.title },
+        )
+        val submitted = feed.assignments
             .single { it.status == HomeAssignmentStatus.SUBMITTED }
         assertEquals("Lab 3.0", submitted.title)
         assertEquals("22 hrs ago", submitted.timeLabel)
@@ -630,5 +626,63 @@ class HomeFeedBuilderTest {
         assertEquals("Good morning", HomeFeedBuilder.greetingFor(9))
         assertEquals("Good afternoon", HomeFeedBuilder.greetingFor(14))
         assertEquals("Good evening", HomeFeedBuilder.greetingFor(20))
+    }
+
+    @Test
+    fun build_groupsAssignmentsTogetherDraftsFirstAndKeepsUpdatesSeparate() {
+        val now = date(2026, Calendar.DECEMBER, 23, 10, 30)
+        val assignments = listOf(
+            home(
+                "26AIE115",
+                assignment(
+                    title = "Draft task",
+                    status = "Draft - In progress",
+                    open = "23 Dec, 2026 10:10 AM",
+                    due = "4 Jan, 2027 10:10 AM",
+                ),
+            ),
+            home(
+                "26AIE115",
+                assignment(
+                    title = "Pending task",
+                    status = "Not Started",
+                    open = "23 Dec, 2026 10:10 AM",
+                    due = "4 Jan, 2027 10:10 AM",
+                ),
+            ),
+            home(
+                "26AIE111",
+                assignment(
+                    title = "Done task",
+                    status = "Submitted",
+                    open = "22 Dec, 2026 8:50 AM",
+                    due = "22 Dec, 2026 11:50 AM",
+                ),
+                submittedAt = date(2026, Calendar.DECEMBER, 22, 11, 46),
+            ),
+        )
+        val grades = GradesReport(
+            semesterId = "590",
+            semesterLabel = "Semester 2",
+            status = "Result Published.",
+            entries = listOf(
+                GradeEntry("1", "26AIE111", "AI", "2026-2027", "Theory", "A+"),
+            ),
+            fetchedAt = now,
+        )
+        val feed = HomeFeedBuilder.build(
+            now = now,
+            attendance = null,
+            marks = null,
+            grades = grades,
+            assignments = assignments,
+            seenAt = emptyMap(),
+        )
+        assertEquals(
+            listOf("Draft task", "Pending task", "Done task"),
+            feed.assignments.map { it.title },
+        )
+        assertEquals(1, feed.updates.size)
+        assertTrue(feed.updates.single() is HomeFeedItem.GradesSummary)
     }
 }

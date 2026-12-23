@@ -179,6 +179,7 @@ private val PaperclipIcon: ImageVector by lazy {
 fun SitesScreen(
     state: SitesUiState,
     actions: SitesActions,
+    currentSemesterLabel: String? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -264,7 +265,9 @@ fun SitesScreen(
                     onPickFile = { filePicker.launch(arrayOf("*/*")) },
                 )
 
-                state.selectedSite == null -> SitesListPane(state, actions)
+                state.selectedSite == null ->
+                    SitesListPane(state, actions, currentSemesterLabel)
+
                 else -> SiteDetailPane(state, actions)
             }
         }
@@ -280,9 +283,11 @@ fun SitesScreen(
 private fun SitesListPane(
     state: SitesUiState,
     actions: SitesActions,
+    currentSemesterLabel: String?,
 ) {
     val selectedTermTitle = SiteTermSelection.resolve(state.terms, state.selectedTermTitle)
     val selectedTerm = state.terms.firstOrNull { term -> term.title == selectedTermTitle }
+    val chipLabels = SiteTermSelection.chipLabels(state.terms, currentSemesterLabel)
 
     AmriGoPullToRefreshBox(
         isRefreshing = state.isLoadingSites && state.terms.isNotEmpty(),
@@ -327,6 +332,7 @@ private fun SitesListPane(
                     item(key = "semester-selector") {
                         SitesSemesterSelector(
                             terms = state.terms,
+                            labels = chipLabels,
                             selectedTitle = selectedTermTitle,
                             onSelect = actions.selectTerm,
                         )
@@ -367,6 +373,7 @@ private fun SitesListPane(
 @Composable
 private fun SitesSemesterSelector(
     terms: List<SiteTerm>,
+    labels: Map<String, String>,
     selectedTitle: String?,
     onSelect: (String) -> Unit,
 ) {
@@ -413,7 +420,7 @@ private fun SitesSemesterSelector(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = term.title,
+                            text = labels[term.title] ?: term.title,
                             style = AmriGoType.Label,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,

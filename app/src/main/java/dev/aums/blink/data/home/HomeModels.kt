@@ -97,10 +97,11 @@ sealed interface HomeFeedItem {
 
 data class HomeFeed(
     val attendance: HomeAttendanceSummary?,
-    val today: List<HomeFeedItem>,
-    val earlier: List<HomeFeedItem>,
+    /** All assignment updates grouped together (drafts, overdue, pending, submitted). */
+    val assignments: List<HomeFeedItem.AssignmentUpdate>,
+    /** Marks/grades summary announcements, newest first. */
+    val updates: List<HomeFeedItem>,
     val lastSyncedAt: Long?,
-    val upcoming: List<HomeFeedItem.AssignmentUpdate> = emptyList(),
     val overview: HomeOverview? = null,
 )
 
@@ -109,9 +110,8 @@ data class HomeUiState(
     val photo: ByteArray? = null,
     val attendance: HomeAttendanceSummary? = null,
     val overview: HomeOverview? = null,
-    val today: List<HomeFeedItem> = emptyList(),
-    val upcoming: List<HomeFeedItem.AssignmentUpdate> = emptyList(),
-    val earlier: List<HomeFeedItem> = emptyList(),
+    val assignments: List<HomeFeedItem.AssignmentUpdate> = emptyList(),
+    val updates: List<HomeFeedItem> = emptyList(),
     val lastSyncedAt: Long? = null,
     val isSyncing: Boolean = true,
     val isInitialLoading: Boolean = true,

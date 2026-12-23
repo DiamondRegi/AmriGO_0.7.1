@@ -251,6 +251,8 @@ class MainActivity : ComponentActivity() {
                                     SitesScreen(
                                         state = sitesState,
                                         actions = sitesActions,
+                                        currentSemesterLabel = homeState.attendance?.semesterLabel
+                                            ?: attendanceState.semesters.lastOrNull()?.label,
                                     )
                                 },
                                 settingsContent = { onBack, onOpenProfile ->

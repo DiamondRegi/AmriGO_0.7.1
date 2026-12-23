@@ -29,7 +29,6 @@ object HomeFeedBuilder {
     private const val DUE_WINDOW_MS = 7L * DAY_MS
     private const val RECENT_WINDOW_MS = 7L * DAY_MS
     private const val MAX_ASSIGNMENTS = 5
-    private const val MAX_UPCOMING = 4
 
     /**
      * Parses portal timestamps. AUMS renders dates as `4 Jan, 2027 10:10 AM`
@@ -117,19 +116,12 @@ object HomeFeedBuilder {
         seenAt: Map<String, Long>,
         siteCourseCount: Int? = null,
     ): HomeFeed {
-        val items = mutableListOf<HomeFeedItem>()
-        val assignmentFeed = assignmentItems(now, assignments, seenAt)
-        items += assignmentFeed.feed
-        marksSummary(now, marks, seenAt)?.let { items += it }
-        gradesSummary(now, grades, seenAt)?.let { items += it }
+        val updates = listOfNotNull(
+            marksSummary(now, marks, seenAt),
+            gradesSummary(now, grades, seenAt),
+        ).sortedByDescending { it.eventAt }
 
-        val todayStart = startOfDay(now)
-        val today = items
-            .filter { it.eventAt >= todayStart }
-            .sortedWith(compareBy<HomeFeedItem> { priority(it) }.thenByDescending { it.eventAt })
-        val earlier = items
-            .filter { it.eventAt < todayStart }
-            .sortedByDescending { it.eventAt }
+        val assignmentFeed = assignmentItems(now, assignments, seenAt)
 
         val synced = listOfNotNull(
             attendance?.fetchedAt,
@@ -140,9 +132,8 @@ object HomeFeedBuilder {
         val summary = attendanceSummary(attendance)
         return HomeFeed(
             attendance = summary,
-            today = today,
-            upcoming = assignmentFeed.upcoming,
-            earlier = earlier,
+            assignments = assignmentFeed,
+            updates = updates,
             lastSyncedAt = synced,
             overview = overview(
                 now = now,
@@ -182,16 +173,11 @@ object HomeFeedBuilder {
         )
     }
 
-    private data class AssignmentFeed(
-        val feed: List<HomeFeedItem.AssignmentUpdate>,
-        val upcoming: List<HomeFeedItem.AssignmentUpdate>,
-    )
-
     private fun assignmentItems(
         now: Long,
         assignments: List<HomeAssignment>,
         seenAt: Map<String, Long>,
-    ): AssignmentFeed {
+    ): List<HomeFeedItem.AssignmentUpdate> {
         val drafts = mutableListOf<HomeFeedItem.AssignmentUpdate>()
         val overdue = mutableListOf<HomeFeedItem.AssignmentUpdate>()
         val dueSoon = mutableListOf<HomeFeedItem.AssignmentUpdate>()
@@ -304,12 +290,10 @@ object HomeFeedBuilder {
         val ordered = drafts.sortedBy { it.eventAt } +
             overdue.sortedByDescending { it.eventAt } +
             dueSoon.sortedBy { it.eventAt } +
+            upcoming.sortedBy { it.eventAt } +
             submitted.sortedByDescending { it.eventAt }
 
-        return AssignmentFeed(
-            feed = ordered.take(MAX_ASSIGNMENTS),
-            upcoming = upcoming.sortedBy { it.eventAt }.take(MAX_UPCOMING),
-        )
+        return ordered.take(MAX_ASSIGNMENTS)
     }
 
     private data class SummaryData(
@@ -436,17 +420,6 @@ object HomeFeedBuilder {
     fun updatedLabel(now: Long, lastSyncedAt: Long?): String {
         if (lastSyncedAt == null) return "Not synced yet"
         return RelativeTime.updatedLabel(now, lastSyncedAt)
-    }
-
-    private fun priority(item: HomeFeedItem): Int = when (item) {
-        is HomeFeedItem.AssignmentUpdate -> when (item.status) {
-            HomeAssignmentStatus.DRAFT -> 0
-            HomeAssignmentStatus.PENDING -> 1
-            HomeAssignmentStatus.SUBMITTED -> 2
-        }
-
-        is HomeFeedItem.MarksSummary -> 3
-        is HomeFeedItem.GradesSummary -> 4
     }
 
     private fun startOfDay(time: Long): Long =

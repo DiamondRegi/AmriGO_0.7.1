@@ -177,8 +177,8 @@ fun HomeScreen(
         Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY),
     )
 
-    LaunchedEffect(state.today, state.upcoming, state.earlier) {
-        val keys = (state.today + state.upcoming + state.earlier)
+    LaunchedEffect(state.assignments, state.updates) {
+        val keys = (state.assignments + state.updates)
             .flatMap { it.memberKeys }
             .distinct()
         if (keys.isNotEmpty()) onMarkSeen(keys)
@@ -296,48 +296,29 @@ fun HomeScreen(
                         item(key = "skeleton-grade") { SkeletonWideCard() }
                     } else {
                         val attendance = state.attendance
-                        val hasToday = attendance != null || state.today.isNotEmpty()
-                        if (!hasToday && state.upcoming.isEmpty() && state.earlier.isEmpty()) {
+                        if (attendance == null &&
+                            state.assignments.isEmpty() &&
+                            state.updates.isEmpty()
+                        ) {
                             item(key = "empty") { EmptyFeedCard() }
                         }
 
-                        if (hasToday) {
-                            item(key = "today-label") { GroupLabel("Today") }
-                            attendance?.let { summary ->
-                                item(key = "attendance") {
-                                    AttendanceCard(
-                                        summary = summary,
-                                        onClick = onOpenAttendance,
-                                    )
-                                }
-                            }
-                            items(
-                                count = state.today.size,
-                                key = { index -> state.today[index].key },
-                            ) { index ->
-                                FeedCard(
-                                    item = state.today[index],
-                                    now = now,
-                                    onClick = { item ->
-                                        when (item) {
-                                            is HomeFeedItem.AssignmentUpdate ->
-                                                onOpenAssignment(item.detailUrl)
-
-                                            is HomeFeedItem.MarksSummary -> onOpenMarks()
-                                            is HomeFeedItem.GradesSummary -> onOpenGrades()
-                                        }
-                                    },
+                        attendance?.let { summary ->
+                            item(key = "attendance") {
+                                AttendanceCard(
+                                    summary = summary,
+                                    onClick = onOpenAttendance,
                                 )
                             }
                         }
 
-                        if (state.upcoming.isNotEmpty()) {
-                            item(key = "upcoming-label") { GroupLabel("Upcoming") }
+                        if (state.assignments.isNotEmpty()) {
+                            item(key = "assignments-label") { GroupLabel("Assignments") }
                             items(
-                                count = state.upcoming.size,
-                                key = { index -> state.upcoming[index].key },
+                                count = state.assignments.size,
+                                key = { index -> state.assignments[index].key },
                             ) { index ->
-                                val item = state.upcoming[index]
+                                val item = state.assignments[index]
                                 FeedCard(
                                     item = item,
                                     now = now,
@@ -346,22 +327,20 @@ fun HomeScreen(
                             }
                         }
 
-                        if (state.earlier.isNotEmpty()) {
-                            item(key = "earlier-label") { GroupLabel("Earlier") }
+                        if (state.updates.isNotEmpty()) {
+                            item(key = "updates-label") { GroupLabel("Marks & grades") }
                             items(
-                                count = state.earlier.size,
-                                key = { index -> state.earlier[index].key },
+                                count = state.updates.size,
+                                key = { index -> state.updates[index].key },
                             ) { index ->
                                 FeedCard(
-                                    item = state.earlier[index],
+                                    item = state.updates[index],
                                     now = now,
                                     onClick = { item ->
                                         when (item) {
-                                            is HomeFeedItem.AssignmentUpdate ->
-                                                onOpenAssignment(item.detailUrl)
-
                                             is HomeFeedItem.MarksSummary -> onOpenMarks()
                                             is HomeFeedItem.GradesSummary -> onOpenGrades()
+                                            else -> Unit
                                         }
                                     },
                                 )

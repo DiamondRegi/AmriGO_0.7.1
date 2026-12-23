@@ -191,7 +191,7 @@ class HomeViewModel(
         if (seenLoaded && !seeded) {
             // First ever Home load for this account: remember everything that
             // already exists so nothing is falsely flagged NEW.
-            val keys = (feed.today + feed.upcoming + feed.earlier)
+            val keys = (feed.assignments + feed.updates)
                 .flatMap { it.memberKeys }
                 .distinct()
             if (keys.isNotEmpty()) {
@@ -217,17 +217,15 @@ class HomeViewModel(
         val hasAnyData = attendanceReport != null ||
             marks.report != null ||
             marks.grades.report != null ||
-            feed.today.isNotEmpty() ||
-            feed.upcoming.isNotEmpty() ||
-            feed.earlier.isNotEmpty()
+            feed.assignments.isNotEmpty() ||
+            feed.updates.isNotEmpty()
         _state.value = HomeUiState(
             profile = currentProfile,
             photo = photo,
             attendance = feed.attendance,
             overview = feed.overview,
-            today = feed.today,
-            upcoming = feed.upcoming,
-            earlier = feed.earlier,
+            assignments = feed.assignments,
+            updates = feed.updates,
             lastSyncedAt = feed.lastSyncedAt,
             isSyncing = syncing,
             isInitialLoading = syncing && !hasAnyData,
