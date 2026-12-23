@@ -115,6 +115,7 @@ class MainActivity : ComponentActivity() {
                                 SitesActions(
                                     ensureLoaded = sitesViewModel::ensureLoaded,
                                     refreshSites = sitesViewModel::refreshSites,
+                                    selectTerm = sitesViewModel::selectTerm,
                                     openSite = sitesViewModel::openSite,
                                     closeSite = sitesViewModel::closeSite,
                                     refreshSite = sitesViewModel::refreshSite,

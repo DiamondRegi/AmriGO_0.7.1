@@ -33,6 +33,7 @@ data class SiteFileOpenRequest(
 
 data class SitesUiState(
     val terms: List<SiteTerm> = emptyList(),
+    val selectedTermTitle: String? = null,
     val isLoadingSites: Boolean = true,
     val sitesError: SitesError? = null,
     val sitesErrorMessage: String? = null,
@@ -139,6 +140,13 @@ class SitesViewModel(
         loadSites(loadCache = false)
     }
 
+    fun selectTerm(title: String) {
+        val current = _state.value
+        if (current.terms.none { term -> term.title == title }) return
+        if (current.selectedTermTitle == title) return
+        _state.update { it.copy(selectedTermTitle = title) }
+    }
+
     private fun loadSites(loadCache: Boolean) {
         sitesJob?.cancel()
         sitesJob = viewModelScope.launch {
@@ -148,6 +156,10 @@ class SitesViewModel(
                     _state.update {
                         it.copy(
                             terms = cached,
+                            selectedTermTitle = SiteTermSelection.resolve(
+                                cached,
+                                it.selectedTermTitle,
+                            ),
                             isLoadingSites = true,
                             sitesError = null,
                             sitesErrorMessage = null,
@@ -161,6 +173,10 @@ class SitesViewModel(
                         _state.update {
                             it.copy(
                                 terms = result.value,
+                                selectedTermTitle = SiteTermSelection.resolve(
+                                    result.value,
+                                    it.selectedTermTitle,
+                                ),
                                 isLoadingSites = false,
                                 sitesError = null,
                                 sitesErrorMessage = null,
@@ -202,6 +218,7 @@ class SitesViewModel(
         _state.update { current ->
             SitesUiState(
                 terms = current.terms,
+                selectedTermTitle = current.selectedTermTitle,
                 isLoadingSites = false,
                 sitesError = current.sitesError,
                 sitesErrorMessage = current.sitesErrorMessage,
@@ -640,6 +657,7 @@ class SitesViewModel(
                 // assignment detail is shown immediately from its URL.
                 SitesUiState(
                     terms = state.terms,
+                    selectedTermTitle = state.selectedTermTitle,
                     isLoadingSites = state.isLoadingSites,
                     sitesError = state.sitesError,
                     sitesErrorMessage = state.sitesErrorMessage,
@@ -669,6 +687,7 @@ class SitesViewModel(
                 }
             }
             if (site == null || _state.value.selectedAssignmentUrl != detailUrl) return@launch
+            val termTitle = SiteTermSelection.termContaining(terms, targetSiteId)?.title
             siteJob?.cancel()
             resourcesJob?.cancel()
             assignmentsJob?.cancel()
@@ -676,6 +695,10 @@ class SitesViewModel(
             _state.update { state ->
                 state.copy(
                     terms = state.terms.ifEmpty { terms },
+                    selectedTermTitle = SiteTermSelection.resolve(
+                        state.terms.ifEmpty { terms },
+                        termTitle ?: state.selectedTermTitle,
+                    ),
                     isLoadingSites = false,
                     sitesError = null,
                     sitesErrorMessage = null,
@@ -996,6 +1019,7 @@ class SitesViewModel(
         _state.update { current ->
             SitesUiState(
                 terms = current.terms,
+                selectedTermTitle = current.selectedTermTitle,
                 isLoadingSites = false,
                 sitesError = current.sitesError,
                 sitesErrorMessage = current.sitesErrorMessage,

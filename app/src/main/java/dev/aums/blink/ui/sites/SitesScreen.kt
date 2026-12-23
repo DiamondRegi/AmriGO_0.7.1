@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -41,7 +42,6 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -85,12 +85,16 @@ import dev.aums.blink.data.sites.PendingSiteFile
 import dev.aums.blink.data.sites.ResourceEntry
 import dev.aums.blink.data.sites.SiteAttachment
 import dev.aums.blink.data.sites.SiteSection
+import dev.aums.blink.data.sites.SiteTerm
+import dev.aums.blink.data.sites.SiteTermSelection
 import dev.aums.blink.data.sites.SitesError
 import dev.aums.blink.data.sites.SitesUiState
 import dev.aums.blink.data.sites.sitesErrorMessage
 import dev.aums.blink.ui.components.AmriGoLoadingIndicator
 import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
+import dev.aums.blink.ui.components.FileTypeIcon
 import dev.aums.blink.ui.components.FolderIcon
+import dev.aums.blink.ui.components.InfoIcon
 import dev.aums.blink.ui.components.SkeletonBlock
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
@@ -104,6 +108,7 @@ import kotlinx.coroutines.withContext
 data class SitesActions(
     val ensureLoaded: () -> Unit,
     val refreshSites: () -> Unit,
+    val selectTerm: (String) -> Unit,
     val openSite: (String) -> Unit,
     val closeSite: () -> Unit,
     val refreshSite: () -> Unit,
@@ -132,34 +137,6 @@ private val ControlShape = RoundedCornerShape(16.dp)
 private val PillShape = RoundedCornerShape(50)
 private const val MAX_UPLOAD_BYTES = 25 * 1024 * 1024
 private const val MAX_ATTACHMENTS = 5
-
-private val FileIcon: ImageVector by lazy {
-    ImageVector.Builder(
-        name = "SiteFile",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply {
-        path(fill = SolidColor(Color.Black)) {
-            moveTo(6f, 2f)
-            curveTo(4.9f, 2f, 4.01f, 2.9f, 4.01f, 4f)
-            lineTo(4f, 20f)
-            curveTo(4f, 21.1f, 4.9f, 22f, 6f, 22f)
-            horizontalLineTo(18f)
-            curveTo(19.1f, 22f, 20f, 21.1f, 20f, 20f)
-            verticalLineTo(8f)
-            lineTo(14f, 2f)
-            horizontalLineTo(6f)
-            close()
-            moveTo(13f, 9f)
-            verticalLineTo(3.5f)
-            lineTo(18.5f, 9f)
-            horizontalLineTo(13f)
-            close()
-        }
-    }.build()
-}
 
 private val PaperclipIcon: ImageVector by lazy {
     ImageVector.Builder(
@@ -304,6 +281,9 @@ private fun SitesListPane(
     state: SitesUiState,
     actions: SitesActions,
 ) {
+    val selectedTermTitle = SiteTermSelection.resolve(state.terms, state.selectedTermTitle)
+    val selectedTerm = state.terms.firstOrNull { term -> term.title == selectedTermTitle }
+
     AmriGoPullToRefreshBox(
         isRefreshing = state.isLoadingSites && state.terms.isNotEmpty(),
         onRefresh = actions.refreshSites,
@@ -319,8 +299,6 @@ private fun SitesListPane(
                     eyebrow = "COURSE SITES",
                     title = "Sites",
                     subtitle = "Resources and assignments from your AUMS courses.",
-                    refreshing = state.isLoadingSites && state.terms.isNotEmpty(),
-                    onRefresh = actions.refreshSites,
                 )
             }
 
@@ -346,6 +324,13 @@ private fun SitesListPane(
                 }
 
                 else -> {
+                    item(key = "semester-selector") {
+                        SitesSemesterSelector(
+                            terms = state.terms,
+                            selectedTitle = selectedTermTitle,
+                            onSelect = actions.selectTerm,
+                        )
+                    }
                     if (state.sitesError != null) {
                         item(key = "banner") {
                             InlineErrorBanner(
@@ -354,12 +339,20 @@ private fun SitesListPane(
                             )
                         }
                     }
-                    state.terms.forEach { term ->
-                        item(key = "term:${term.title}") {
-                            TermHeader(title = term.title, count = term.sites.size)
+                    if (selectedTerm != null) {
+                        item(key = "term:${selectedTerm.title}") {
+                            TermHeader(title = selectedTerm.title, count = selectedTerm.sites.size)
+                        }
+                        if (selectedTerm.sites.isEmpty()) {
+                            item(key = "term-empty") {
+                                EmptyBlock(
+                                    title = "No sites this semester",
+                                    body = "Choose another semester above to see its course sites.",
+                                )
+                            }
                         }
                         items(
-                            items = term.sites,
+                            items = selectedTerm.sites,
                             key = { site -> "site:${site.id}" },
                         ) { site ->
                             SiteCard(site = site, onClick = { actions.openSite(site.id) })
@@ -372,37 +365,85 @@ private fun SitesListPane(
 }
 
 @Composable
+private fun SitesSemesterSelector(
+    terms: List<SiteTerm>,
+    selectedTitle: String?,
+    onSelect: (String) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    val selectedIndex = terms.indexOfFirst { term -> term.title == selectedTitle }
+
+    LaunchedEffect(selectedIndex, terms.size) {
+        if (selectedIndex >= 0) {
+            val selectedVisible = listState.layoutInfo.visibleItemsInfo
+                .any { info -> info.index == selectedIndex }
+            if (!selectedVisible) {
+                listState.animateScrollToItem(selectedIndex)
+            }
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = "SEMESTER",
+            style = AmriGoType.Eyebrow,
+            color = AmriGo.OnSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        LazyRow(
+            state = listState,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(items = terms, key = { term -> term.title }) { term ->
+                val selected = term.title == selectedTitle
+                Surface(
+                    selected = selected,
+                    onClick = { onSelect(term.title) },
+                    modifier = Modifier.heightIn(min = 40.dp),
+                    shape = PillShape,
+                    color = if (selected) AmriGo.Primary else AmriGo.SurfaceContainer,
+                    contentColor = if (selected) AmriGo.OnPrimary else AmriGo.OnSurfaceVariant,
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (selected) AmriGo.Primary else AmriGo.Outline,
+                    ),
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = term.title,
+                            style = AmriGoType.Label,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PaneHeader(
     eyebrow: String,
     title: String,
     subtitle: String,
-    refreshing: Boolean,
-    onRefresh: () -> Unit,
 ) {
     Column {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = eyebrow,
-                    style = AmriGoType.Eyebrow,
-                    color = AmriGo.Primary,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = title,
-                    style = AmriGoType.Display,
-                    color = AmriGo.OnSurface,
-                    modifier = Modifier.semantics { heading() },
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            CircleAction(
-                contentDescription = "Refresh",
-                icon = Icons.Filled.Refresh,
-                loading = refreshing,
-                onClick = onRefresh,
-            )
-        }
+        Text(
+            text = eyebrow,
+            style = AmriGoType.Eyebrow,
+            color = AmriGo.Primary,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = title,
+            style = AmriGoType.Display,
+            color = AmriGo.OnSurface,
+            modifier = Modifier.semantics { heading() },
+        )
         Spacer(Modifier.height(6.dp))
         Text(
             text = subtitle,
@@ -527,9 +568,7 @@ private fun SiteDetailPane(
             item(key = "site-header") {
                 SiteHeader(
                     site = site,
-                    refreshing = state.isLoadingTools,
                     onBack = actions.closeSite,
-                    onRefresh = actions.refreshSite,
                 )
             }
 
@@ -616,9 +655,7 @@ private fun SiteDetailPane(
 @Composable
 private fun SiteHeader(
     site: CourseSite,
-    refreshing: Boolean,
     onBack: () -> Unit,
-    onRefresh: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -650,12 +687,6 @@ private fun SiteHeader(
                 color = AmriGo.OnSurfaceVariant,
             )
         }
-        CircleAction(
-            contentDescription = "Refresh site",
-            icon = Icons.Filled.Refresh,
-            loading = refreshing,
-            onClick = onRefresh,
-        )
     }
 }
 
@@ -878,11 +909,18 @@ private fun ResourceRow(
                 modifier = Modifier.size(44.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (entry.isFolder) FolderIcon else FileIcon,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    if (entry.isFolder) {
+                        Icon(
+                            imageVector = FolderIcon,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    } else {
+                        FileTypeIcon(
+                            name = entry.name,
+                            size = 28.dp,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.width(12.dp))
@@ -1153,10 +1191,8 @@ private fun AssignmentDetailPane(
                     eyebrow = "${state.selectedSite?.courseCode ?: "SITE"} · ASSIGNMENT",
                     title = detail?.title ?: summary?.title ?: "Assignment",
                     status = detail?.status ?: summary?.status.orEmpty(),
-                    refreshing = state.isLoadingAssignment,
                     submitting = state.isSubmitting,
                     onBack = actions.closeAssignment,
-                    onRefresh = actions.refreshAssignment,
                 )
             }
 
@@ -1327,7 +1363,7 @@ private fun LazyListScope.assignmentDetailItems(
         }
     }
 
-    if (state.submissionNotice != null) {
+    if (state.submissionNotice != null && !state.submitArmed) {
         item(key = "submission-notice") {
             SuccessBanner(state.submissionNotice)
         }
@@ -1350,10 +1386,8 @@ private fun AssignmentHeader(
     eyebrow: String,
     title: String,
     status: String,
-    refreshing: Boolean,
     submitting: Boolean,
     onBack: () -> Unit,
-    onRefresh: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1387,13 +1421,6 @@ private fun AssignmentHeader(
                 StatusChip(status = status)
             }
         }
-        CircleAction(
-            contentDescription = "Refresh assignment",
-            icon = Icons.Filled.Refresh,
-            loading = refreshing,
-            enabled = !submitting,
-            onClick = onRefresh,
-        )
     }
 }
 
@@ -1516,11 +1543,9 @@ private fun AttachmentsCard(
                         .padding(vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = FileIcon,
-                        contentDescription = null,
-                        tint = AmriGo.OnSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                    FileTypeIcon(
+                        name = attachment.name,
+                        size = 28.dp,
                     )
                     Spacer(Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
@@ -1607,11 +1632,10 @@ private fun PendingFilesCard(
                     if (downloading) {
                         AmriGoLoadingIndicator(modifier = Modifier.size(18.dp))
                     } else {
-                        Icon(
-                            imageVector = FileIcon,
-                            contentDescription = null,
-                            tint = AmriGo.OnSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
+                        FileTypeIcon(
+                            name = file.name,
+                            mimeType = file.mimeType,
+                            size = 28.dp,
                         )
                     }
                     Spacer(Modifier.width(10.dp))
@@ -1723,9 +1747,96 @@ private fun SubmitPanel(
     }
 
     if (submitArmed) {
-        NoticeBanner(
-            text = "Draft saved. Tap Final Submit to review and confirm. Editing text or changing files starts a new draft step.",
-        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = CardShape,
+            color = AmriGo.SurfaceContainer,
+            contentColor = AmriGo.OnSurface,
+            border = BorderStroke(1.dp, AmriGo.Primary.copy(alpha = 0.32f)),
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = InfoIcon,
+                        contentDescription = null,
+                        tint = AmriGo.Primary,
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .size(18.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Draft saved",
+                            style = AmriGoType.Title,
+                            color = AmriGo.OnSurface,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Review your work, then tap Final Submit to confirm.",
+                            style = AmriGoType.BodySmall,
+                            color = AmriGo.OnSurfaceVariant,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(AmriGo.OutlineSubtle),
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    verticalAlignment = Alignment.Top,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Warning,
+                        contentDescription = null,
+                        tint = AmriGo.Warning,
+                        modifier = Modifier
+                            .padding(top = 1.dp)
+                            .size(18.dp),
+                    )
+                    Text(
+                        text = "Editing text or changing files starts a new draft step.",
+                        style = AmriGoType.BodySmall,
+                        color = AmriGo.OnSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+                Button(
+                    onClick = onSubmit,
+                    enabled = enabled && !isSubmitting,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp),
+                    shape = PillShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AmriGo.Primary,
+                        contentColor = AmriGo.OnPrimary,
+                        disabledContainerColor = AmriGo.Primary.copy(alpha = 0.5f),
+                        disabledContentColor = AmriGo.OnPrimary.copy(alpha = 0.6f),
+                    ),
+                ) {
+                    if (isSubmitting) {
+                        AmriGoLoadingIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = AmriGo.OnPrimary,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(text = "Submitting…", style = AmriGoType.Button)
+                    } else {
+                        Text(text = "Final Submit", style = AmriGoType.Button)
+                    }
+                }
+            }
+        }
+        return
     }
 
     Button(
@@ -1735,49 +1846,38 @@ private fun SubmitPanel(
             .fillMaxWidth()
             .heightIn(min = 54.dp),
         shape = PillShape,
-        colors = if (submitArmed) {
-            ButtonDefaults.buttonColors(
-                containerColor = AmriGo.Warning,
-                contentColor = AmriGo.OnPrimary,
-                disabledContainerColor = AmriGo.Warning.copy(alpha = 0.5f),
-                disabledContentColor = AmriGo.OnPrimary.copy(alpha = 0.6f),
-            )
-        } else {
-            ButtonDefaults.buttonColors(
-                containerColor = AmriGo.Primary,
-                contentColor = AmriGo.OnPrimary,
-                disabledContainerColor = AmriGo.Primary.copy(alpha = 0.5f),
-                disabledContentColor = AmriGo.OnPrimary.copy(alpha = 0.6f),
-            )
-        },
+        colors = ButtonDefaults.buttonColors(
+            containerColor = AmriGo.Primary,
+            contentColor = AmriGo.OnPrimary,
+            disabledContainerColor = AmriGo.Primary.copy(alpha = 0.5f),
+            disabledContentColor = AmriGo.OnPrimary.copy(alpha = 0.6f),
+        ),
     ) {
         if (isSubmitting) {
             AmriGoLoadingIndicator(
                 modifier = Modifier.size(18.dp),
-                color = if (submitArmed) AmriGo.OnPrimary else AmriGo.OnPrimary,
+                color = AmriGo.OnPrimary,
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                text = if (submitArmed) "Submitting…" else "Saving draft…",
+                text = "Saving draft…",
                 style = AmriGoType.Button,
             )
         } else {
             Text(
-                text = if (submitArmed) "Final Submit" else "Submit",
+                text = "Submit",
                 style = AmriGoType.Button,
             )
         }
     }
-    if (!submitArmed) {
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "First tap saves your draft to AUMS. You'll review it and confirm before final submission.",
-            style = AmriGoType.Caption,
-            color = AmriGo.OnSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+    Spacer(Modifier.height(4.dp))
+    Text(
+        text = "First tap saves your draft to AUMS. You'll review it and confirm before final submission.",
+        style = AmriGoType.Caption,
+        color = AmriGo.OnSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -1883,39 +1983,6 @@ private fun BackCircle(
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
             )
-        }
-    }
-}
-
-@Composable
-private fun CircleAction(
-    contentDescription: String,
-    icon: ImageVector,
-    loading: Boolean,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled && !loading,
-        modifier = Modifier
-            .size(40.dp)
-            .semantics { this.contentDescription = contentDescription },
-        shape = CircleShape,
-        color = AmriGo.SurfaceContainer,
-        contentColor = AmriGo.OnSurfaceVariant,
-        border = BorderStroke(1.dp, AmriGo.Outline),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            if (loading) {
-                AmriGoLoadingIndicator(modifier = Modifier.size(18.dp))
-            } else {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
         }
     }
 }
