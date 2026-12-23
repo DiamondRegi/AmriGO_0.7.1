@@ -9,4 +9,7 @@
     <files-path
         name="site_downloads_internal"
         path="AUMS/" />
+    <cache-path
+        name="updates"
+        path="updates/" />
 </paths>

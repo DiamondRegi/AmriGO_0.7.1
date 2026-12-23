@@ -21,6 +21,7 @@ import dev.aums.blink.data.marks.MarksSection
 import dev.aums.blink.data.marks.MarksViewModel
 import dev.aums.blink.data.settings.SettingsViewModel
 import dev.aums.blink.data.sites.SitesViewModel
+import dev.aums.blink.data.update.UpdateViewModel
 import dev.aums.blink.ui.BlinkApp
 import dev.aums.blink.ui.BlinkRoot
 import dev.aums.blink.ui.BlinkTab
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
 
         val app = application as BlinkApplication
         val repository = app.authRepository
+        val updateFactory = UpdateViewModel.Factory(app)
 
         setContent {
             BlinkTheme {
@@ -182,6 +184,13 @@ class MainActivity : ComponentActivity() {
                             )
                             val homeState by homeViewModel.state.collectAsStateWithLifecycle()
 
+                            val updateViewModel: UpdateViewModel = viewModel(
+                                key = "update:$username",
+                                factory = updateFactory,
+                            )
+                            val updateState by
+                                updateViewModel.state.collectAsStateWithLifecycle()
+
                             BlinkApp(
                                 profile = homeState.profile ?: settingsState.profile,
                                 photo = homeState.photo ?: settingsState.photo,
@@ -191,7 +200,10 @@ class MainActivity : ComponentActivity() {
                                 homeContent = { onOpenProfile, onOpenSettings, onSelectTab ->
                                     HomeScreen(
                                         state = homeState,
-                                        onRefresh = homeViewModel::refresh,
+                                        onRefresh = {
+                                            homeViewModel.refresh()
+                                            updateViewModel.check()
+                                        },
                                         onOpenProfile = onOpenProfile,
                                         onOpenSettings = onOpenSettings,
                                         onOpenAttendance = {
@@ -213,6 +225,10 @@ class MainActivity : ComponentActivity() {
                                             onSelectTab(BlinkTab.Sites)
                                         },
                                         onMarkSeen = homeViewModel::markSeen,
+                                        updateState = updateState,
+                                        onDownloadUpdate = updateViewModel::downloadUpdate,
+                                        onInstallUpdate =
+                                            updateViewModel::installDownloadedUpdate,
                                     )
                                 },
                                 attendanceContent = {
@@ -252,6 +268,11 @@ class MainActivity : ComponentActivity() {
                                         onSelectDownloadFolder = settingsViewModel::selectDownloadFolder,
                                         onUseDefaultDownloadFolder =
                                             settingsViewModel::useDefaultDownloadFolder,
+                                        updateState = updateState,
+                                        onCheckUpdate = updateViewModel::check,
+                                        onDownloadUpdate = updateViewModel::downloadUpdate,
+                                        onInstallUpdate =
+                                            updateViewModel::installDownloadedUpdate,
                                     )
                                 },
                             )

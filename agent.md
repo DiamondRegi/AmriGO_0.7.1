@@ -15,7 +15,8 @@ A fast, native Android app for the Amrita AUMS portal, built for students.
 - Course Resources: folder browsing, file download/preview (PPT, PDF, etc.) saved in AUMS/<course code>/ with a Settings folder choice
 - Course Assignments: details, attachments, text/file submission, two-tap draft then final submit
 - Local caching so cached data appears instantly, including Sites data
-- Settings with portal student name/roll, profile photo, auto-login toggle, clear cache, logout, version, and unofficial notice
+- Settings with portal student name/roll, profile photo, auto-login toggle, clear cache, logout, in-app app updates, version, and unofficial notice
+- In-app updates: checks GitHub Releases for the private repo `Sehil2006/AmriGO` on sign-in and on Home pull-to-refresh, shows a Home banner + Settings card when a newer signed build exists, downloads the APK in-app with progress, and opens the system installer via FileProvider (`REQUEST_INSTALL_PACKAGES`)
 - Signed release APK for classmate distribution
 
 **Not in v0.2:**
@@ -180,6 +181,8 @@ Format:
 - `app/src/main/java/dev/aums/blink/ui/attendance/` — Attendance tab (semester pills, severity ring, banner, sorted course cards)
 - `app/src/main/java/dev/aums/blink/ui/marks/` — Marks & Grades tab (Marks, Compare, course detail, expected SGPA card, backlog cards)
 - `app/src/main/java/dev/aums/blink/ui/settings/` — Settings detail route (account, auto-login, downloads folder, clear cache, About, logout)
+- `app/src/main/java/dev/aums/blink/data/update/` — `UpdateModels` (semver comparison, GitHub release JSON parser, APK size formatting), `UpdateRepository` (GitHub Releases API + streaming APK download to `cacheDir/updates/`), `UpdateViewModel` (check/download/install state and system installer handoff)
+- `app/src/main/java/dev/aums/blink/ui/components/UpdateIcon.kt` — download glyph for update cards (core icons lack one)
 - `app/src/main/java/dev/aums/blink/data/cache/` — Room database (v7), attendance/marks/grades/profile/photo/sites/home-seen entities and DAOs, cache mapping, migrations
 - `app/schemas/` — exported Room schemas v1–v7 (committed for future migrations)
 - `app/src/main/res/` — manifest resources, adaptive launcher icon (AmriGO tree emblem from `icon.png` on an ink radial ground), bundled `font/` (Space Grotesk, Manrope), theme, backup rules, FileProvider `xml/file_paths.xml`
@@ -207,4 +210,6 @@ Release signing (local only, never commit):
 - Both match `.gitignore` (`keystore.properties`, `*.jks`). Back up the keystore and passwords safely; every future update for installed classmates must be signed with the same key.
 - Without `keystore.properties`, `app/build.gradle.kts` still configures `release` (R8 + resource shrinking) but leaves it unsigned. With the local file, `assembleRelease` produces the signed `app/build/outputs/apk/release/app-release.apk` (currently ~1.7 MB). Verify with `"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk`.
 - Release builds enable R8 minification and resource shrinking; debug builds use the default debug key. Debug and release installs cannot replace each other, so uninstall one before installing the other.
-- Current version: `versionCode = 31`, `versionName = "0.6.5"`; signed release APK is ~2.3 MB. Unit tests: 90 (`testDebugUnitTest`). Lint passes with 0 errors.
+- Current version: `versionCode = 39`, `versionName = "0.6.13"`; signed release APK is ~2.3 MB. Unit tests: 102 (`testDebugUnitTest`). Lint passes with 0 errors.
+- In-app update config lives in gitignored `local.properties`: `updateRepo=Sehil2006/AmriGO` and `updateToken=<read token>`; `app/build.gradle.kts` bakes them into `BuildConfig.UPDATE_REPO` / `BuildConfig.UPDATE_TOKEN` (never committed). A release must be published on GitHub with an `.apk` asset for the updater to see it; note the token embedded in the APK is extractable, so use a fine-grained read-only token scoped to the repo whenever possible.
+- GitHub distribution: repo https://github.com/Sehil2006/AmriGO (private), releases under `/releases` with `app-release.apk` asset; push `main` and create a new tag/release per version.

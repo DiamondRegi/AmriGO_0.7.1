@@ -17,6 +17,24 @@ val keystoreProperties = Properties().apply {
     }
 }
 
+// In-app update source. The repository is read from local.properties (or an
+// environment variable); the read-only token for a private repo stays local and
+// is never committed.
+val localProperties = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        FileInputStream(file).use { input -> load(input) }
+    }
+}
+val updateRepo = localProperties.getProperty("updateRepo")
+    ?: System.getenv("AMRIGO_UPDATE_REPO")
+    ?: "Sehil2006/AmriGO"
+val updateToken = localProperties.getProperty("updateToken")
+    ?: System.getenv("AMRIGO_UPDATE_TOKEN")
+    ?: ""
+fun String.asBuildConfigString(): String =
+    "\"" + replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
 android {
     namespace = "dev.aums.blink"
     compileSdk = 37
@@ -26,8 +44,11 @@ android {
         applicationId = "dev.aums.blink"
         minSdk = 26
         targetSdk = 37
-        versionCode = 38
-        versionName = "0.6.12"
+        versionCode = 39
+        versionName = "0.6.13"
+
+        buildConfigField("String", "UPDATE_REPO", updateRepo.asBuildConfigString())
+        buildConfigField("String", "UPDATE_TOKEN", updateToken.asBuildConfigString())
     }
 
     signingConfigs {
@@ -111,4 +132,5 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.json)
 }

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,7 +75,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -92,10 +95,13 @@ import dev.aums.blink.data.home.HomeFeedItem
 import dev.aums.blink.data.home.HomeOverview
 import dev.aums.blink.data.home.HomeUiState
 import dev.aums.blink.data.profile.ProgramBranchFormatter
+import dev.aums.blink.data.update.UpdateUiState
+import dev.aums.blink.data.update.formatApkSize
 import dev.aums.blink.ui.components.AmriGoLoadingIndicator
 import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
 import dev.aums.blink.ui.components.RelativeTime
 import dev.aums.blink.ui.components.StudentAvatar
+import dev.aums.blink.ui.components.UpdateDownloadIcon
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
 import java.util.Calendar
@@ -123,6 +129,9 @@ fun HomeScreen(
     onOpenMarks: () -> Unit,
     onOpenSites: () -> Unit,
     onMarkSeen: (Collection<String>) -> Unit,
+    updateState: UpdateUiState,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
 ) {
     val listState = rememberLazyListState()
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
@@ -261,6 +270,16 @@ fun HomeScreen(
                                     onOpenSites = onOpenSites,
                                 )
                             }
+                        }
+                    }
+
+                    if (updateState.available != null) {
+                        item(key = "update-banner") {
+                            UpdateBanner(
+                                state = updateState,
+                                onDownload = onDownloadUpdate,
+                                onInstall = onInstallUpdate,
+                            )
                         }
                     }
 
@@ -1319,6 +1338,127 @@ private fun AttendanceRing(
             style = AmriGoType.Wordmark,
             color = color,
         )
+    }
+}
+
+@Composable
+private fun UpdateBanner(
+    state: UpdateUiState,
+    onDownload: () -> Unit,
+    onInstall: () -> Unit,
+) {
+    val release = state.available ?: return
+    val downloaded = state.isDownloaded
+    val progress = state.downloadProgress
+    val size = formatApkSize(release.apkSizeBytes)
+    val subtitle = buildString {
+        append("v").append(release.versionName)
+        if (size != null) append(" · ").append(size)
+        when {
+            downloaded -> append(" · Downloaded")
+            state.isDownloading -> append(" · ").append(
+                "${((progress ?: 0f) * 100).roundToInt()}%",
+            )
+        }
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Primary.copy(alpha = 0.35f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .background(AmriGo.Primary.copy(alpha = 0.15f), ControlShape)
+                        .border(1.dp, AmriGo.Primary.copy(alpha = 0.30f), ControlShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = UpdateDownloadIcon,
+                        contentDescription = null,
+                        tint = AmriGo.Primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = if (downloaded) "Update ready to install" else "Update available",
+                        style = AmriGoType.Title,
+                        color = AmriGo.OnSurface,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = AmriGoType.Caption,
+                        color = AmriGo.OnSurfaceVariant,
+                    )
+                }
+                Surface(
+                    onClick = { if (downloaded) onInstall() else onDownload() },
+                    enabled = !state.isDownloading,
+                    shape = ControlShape,
+                    color = AmriGo.Primary,
+                    contentColor = AmriGo.OnPrimary,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (state.isDownloading) {
+                            AmriGoLoadingIndicator(
+                                modifier = Modifier.size(14.dp),
+                                color = AmriGo.OnPrimary,
+                            )
+                        }
+                        Text(
+                            text = when {
+                                state.isDownloading -> "Downloading"
+                                downloaded -> "Install"
+                                state.downloadError != null -> "Retry"
+                                else -> "Download"
+                            },
+                            style = AmriGoType.Label,
+                            color = AmriGo.OnPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            if (state.isDownloading) {
+                LinearProgressIndicator(
+                    progress = { progress ?: 0f },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(50)),
+                    color = AmriGo.Primary,
+                    trackColor = AmriGo.OutlineSubtle,
+                )
+            }
+            state.downloadError?.let { error ->
+                Text(
+                    text = error,
+                    style = AmriGoType.Caption,
+                    color = AmriGo.Danger,
+                )
+            }
+        }
     }
 }
 
