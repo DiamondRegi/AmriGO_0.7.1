@@ -1562,10 +1562,10 @@ private fun AssignmentUpdateCard(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
-                    AccentPill(text = item.statusLabel, color = accent)
                     if (item.courseCode.isNotBlank()) {
                         AccentPill(text = item.courseCode, color = AmriGo.Secondary)
                     }
+                    AccentPill(text = item.statusLabel, color = accent)
                     if (item.isNew) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
