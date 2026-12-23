@@ -24,6 +24,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
 
 /**
@@ -63,7 +66,7 @@ class HomeViewModel(
     private var marks: MarksUiState = MarksUiState()
 
     private var seenLoaded = false
-    private var seenKeys: Set<String> = emptySet()
+    private var seenAt: Map<String, Long> = emptyMap()
     private var seeded = false
 
     private var assignmentsJob: Job? = null
@@ -101,13 +104,13 @@ class HomeViewModel(
         }
         viewModelScope.launch {
             val existing = try {
-                seenDao.getSeenKeys(accountKey).toSet()
+                seenDao.getSeenEntries(accountKey).associate { it.itemKey to it.seenAt }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                emptySet()
+                emptyMap()
             }
-            seenKeys = existing
+            seenAt = existing
             seeded = existing.isNotEmpty()
             seenLoaded = true
             recompute()
@@ -176,9 +179,6 @@ class HomeViewModel(
         val hour = Calendar.getInstance().apply { timeInMillis = now }
             .get(Calendar.HOUR_OF_DAY)
         val attendanceReport = latestAttendance ?: attendance.report
-        val courseNames = attendanceReport?.courses
-            ?.associate { course -> course.code to course.name }
-            .orEmpty()
 
         var feed = HomeFeedBuilder.build(
             now = now,
@@ -186,16 +186,17 @@ class HomeViewModel(
             marks = marks.report,
             grades = marks.grades.report,
             assignments = assignments.value,
-            seenKeys = if (seeded) seenKeys else emptySet(),
-            courseNames = courseNames,
+            seenAt = if (seeded) seenAt else emptyMap(),
         )
 
         if (seenLoaded && !seeded) {
             // First ever Home load for this account: remember everything that
             // already exists so nothing is falsely flagged NEW.
-            val keys = (feed.today + feed.upcoming + feed.earlier).map { it.key }
+            val keys = (feed.today + feed.upcoming + feed.earlier)
+                .flatMap { it.memberKeys }
+                .distinct()
             if (keys.isNotEmpty()) {
-                seenKeys = keys.toSet()
+                seenAt = keys.associateWith { now }
                 seeded = true
                 markSeen(keys)
                 feed = HomeFeedBuilder.build(
@@ -204,8 +205,7 @@ class HomeViewModel(
                     marks = marks.report,
                     grades = marks.grades.report,
                     assignments = assignments.value,
-                    seenKeys = seenKeys,
-                    courseNames = courseNames,
+                    seenAt = seenAt,
                 )
             }
         }
@@ -243,7 +243,10 @@ class HomeViewModel(
                 val cachedTerms = sitesRepository.cachedTerms()
                 val cachedTerm = cachedTerms.firstOrNull()
                 if (cachedTerm != null) {
-                    val cached = readCachedAssignments(cachedTerm)
+                    val cached = enrichSubmittedDates(
+                        readCachedAssignments(cachedTerm),
+                        allowFetch = false,
+                    )
                     if (cached.isNotEmpty()) assignments.value = cached
                 }
 
@@ -253,11 +256,14 @@ class HomeViewModel(
                     val currentTerm = terms.firstOrNull()
                     if (currentTerm != null) {
                         val fresh = fetchCurrentTermAssignments(currentTerm)
-                        if (fresh.isNotEmpty() || currentTerm.sites.isEmpty()) {
-                            assignments.value = fresh
+                        val base = if (fresh.isNotEmpty() || currentTerm.sites.isEmpty()) {
+                            fresh
                         } else {
-                            val fallback = readCachedAssignments(currentTerm)
-                            if (fallback.isNotEmpty()) assignments.value = fallback
+                            readCachedAssignments(currentTerm)
+                        }
+                        val enriched = enrichSubmittedDates(base, allowFetch = true)
+                        if (enriched.isNotEmpty() || currentTerm.sites.isEmpty()) {
+                            assignments.value = enriched
                         }
                     }
                 }
@@ -330,6 +336,95 @@ class HomeViewModel(
                 }
             }.awaitAll().flatten()
         }
+
+    /**
+     * Resolves exact submission times for submitted assignments: cached detail
+     * pages first, then a bounded prefetch of missing detail pages during sync.
+     * Anything unresolved falls back to the due date in [HomeFeedBuilder].
+     */
+    private suspend fun enrichSubmittedDates(
+        list: List<HomeAssignment>,
+        allowFetch: Boolean,
+    ): List<HomeAssignment> {
+        if (list.none { it.assignment.isSubmitted && it.submittedAt == null }) return list
+        val resolved = mutableMapOf<String, Long>()
+        for (home in list) {
+            if (!home.assignment.isSubmitted || home.submittedAt != null) continue
+            val cached = try {
+                sitesRepository.cachedAssignmentDetail(home.assignment.detailUrl)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            HomeFeedBuilder.parsePortalDate(cached?.submittedDate.orEmpty())
+                ?.let { resolved[home.assignment.detailUrl] = it }
+        }
+        if (allowFetch) {
+            val missing = list.filter { home ->
+                home.assignment.isSubmitted &&
+                    home.submittedAt == null &&
+                    home.assignment.detailUrl !in resolved
+            }
+            resolved += prefetchSubmittedDates(missing)
+        }
+        if (resolved.isEmpty()) return list
+        return list.map { home ->
+            if (!home.assignment.isSubmitted || home.submittedAt != null) return@map home
+            val at = resolved[home.assignment.detailUrl] ?: return@map home
+            home.copy(submittedAt = at)
+        }
+    }
+
+    /**
+     * Fetches detail pages for submitted work whose submission time is not
+     * cached yet, capped by count, concurrency, and a time budget so Home stays
+     * responsive. Failures are ignored and fall back to the due date.
+     */
+    private suspend fun prefetchSubmittedDates(
+        candidates: List<HomeAssignment>,
+    ): Map<String, Long> {
+        val now = clock()
+        val eligible = candidates
+            .filter { home ->
+                val dueAt = HomeFeedBuilder.parsePortalDate(home.assignment.dueDate)
+                dueAt == null || dueAt >= now - PREFETCH_LOOKBACK_MS
+            }
+            .take(MAX_DETAIL_FETCHES)
+        if (eligible.isEmpty()) return emptyMap()
+        val deadline = System.currentTimeMillis() + PREFETCH_BUDGET_MS
+        return withTimeoutOrNull(PREFETCH_BUDGET_MS) {
+            coroutineScope {
+                val semaphore = Semaphore(PREFETCH_CONCURRENCY)
+                eligible.map { home ->
+                    async {
+                        semaphore.withPermit {
+                            if (System.currentTimeMillis() > deadline) return@withPermit null
+                            val result = try {
+                                sitesRepository.syncAssignmentDetail(home.assignment.detailUrl)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                null
+                            }
+                            val detail = (result as? SitesSyncResult.Success)?.value
+                                ?: return@withPermit null
+                            val at = HomeFeedBuilder.parsePortalDate(detail.submittedDate.orEmpty())
+                                ?: return@withPermit null
+                            home.assignment.detailUrl to at
+                        }
+                    }
+                }.awaitAll()
+            }
+        }.orEmpty().filterNotNull().toMap()
+    }
+
+    private companion object {
+        const val PREFETCH_LOOKBACK_MS = 30L * 24 * 60 * 60 * 1000
+        const val PREFETCH_BUDGET_MS = 8_000L
+        const val MAX_DETAIL_FETCHES = 12
+        const val PREFETCH_CONCURRENCY = 3
+    }
 
     class Factory(
         private val accountKey: String,

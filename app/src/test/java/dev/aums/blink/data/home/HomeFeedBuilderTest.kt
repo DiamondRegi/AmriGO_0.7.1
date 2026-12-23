@@ -69,6 +69,17 @@ class HomeFeedBuilderTest {
         detailUrl = url,
     )
 
+    private fun home(
+        courseCode: String,
+        assignment: AssignmentSummary,
+        submittedAt: Long? = null,
+    ): HomeAssignment = HomeAssignment(
+        siteId = "s-$courseCode",
+        courseCode = courseCode,
+        assignment = assignment,
+        submittedAt = submittedAt,
+    )
+
     @Test
     fun parsePortalDate_parsesPortalTimestamp() {
         val parsed = HomeFeedBuilder.parsePortalDate("21 Dec 2026 10:50 PM")
@@ -153,34 +164,25 @@ class HomeFeedBuilderTest {
     }
 
     @Test
-    fun build_emitsDueAndReleasedAssignmentsWithNewFlags() {
+    fun build_emitsPendingAssignmentsWithNewFlagsAndUpcoming() {
         val now = date(2026, Calendar.DECEMBER, 21, 12, 0)
         val assignments = listOf(
-            HomeAssignment(
-                siteId = "s1",
-                courseCode = "26AIE111",
-                assignment = assignment(
+            home(
+                "26AIE111",
+                assignment(
                     title = "Assignment 3",
                     due = "21 Dec 2026 11:55 PM",
                     open = "15 Dec 2026 10:00 AM",
+                    url = "https://aums/a3",
                 ),
             ),
-            HomeAssignment(
-                siteId = "s2",
-                courseCode = "26CSL201",
-                assignment = assignment(
+            home(
+                "26CSL201",
+                assignment(
                     title = "Lab Record",
                     due = "30 Dec 2026 11:55 PM",
                     open = "20 Dec 2026 9:00 AM",
-                ),
-            ),
-            HomeAssignment(
-                siteId = "s3",
-                courseCode = "26MAT201",
-                assignment = assignment(
-                    title = "Already done",
-                    due = "21 Dec 2026 11:55 PM",
-                    status = "Submitted",
+                    url = "https://aums/lab",
                 ),
             ),
         )
@@ -191,127 +193,163 @@ class HomeFeedBuilderTest {
             marks = null,
             grades = null,
             assignments = assignments,
-            seenKeys = setOf("release:https://aums/Lab Record"),
+            seenAt = mapOf("due:https://aums/a3" to now - 60_000),
         )
 
-        val today = feed.today
-        assertEquals(1, today.size)
-        val due = today.single() as HomeFeedItem.AssignmentDue
+        val due = feed.today.single() as HomeFeedItem.AssignmentUpdate
         assertEquals("Assignment 3", due.title)
-        assertEquals("Due today · 11:55 PM", due.dueLabel)
-        assertTrue(due.isNew)
+        assertEquals(HomeAssignmentStatus.PENDING, due.status)
+        assertEquals("Due today · 11:55 PM", due.statusLabel)
+        assertFalse(due.isNew)
 
-        val earlier = feed.earlier
-        assertEquals(1, earlier.size)
-        val released = earlier.single() as HomeFeedItem.AssignmentReleased
-        assertEquals("Lab Record", released.title)
-        assertEquals("26CSL201", released.courseCode)
-        assertFalse(released.isNew)
+        assertEquals(1, feed.upcoming.size)
+        val upcoming = feed.upcoming.single()
+        assertEquals("Lab Record", upcoming.title)
+        assertEquals("26CSL201", upcoming.courseCode)
+        assertTrue(upcoming.isNew)
     }
 
     @Test
-    fun build_emitsGradesAndLatestMarksComponent() {
+    fun build_showsRecentSubmittedAndAlwaysShowsDrafts() {
         val now = date(2026, Calendar.DECEMBER, 21, 12, 0)
-        val reportTime = date(2026, Calendar.DECEMBER, 21, 9, 0)
-        val grades = GradesReport(
-            semesterId = "590",
-            semesterLabel = "Semester 5",
-            status = "Result Published.",
-            entries = listOf(
-                GradeEntry("1", "26AIE111", "Artificial Intelligence", "2026-2027", "Theory", "A+"),
-            ),
-            fetchedAt = reportTime,
-        )
-        val marks = MarksReport(
-            semesterId = "590",
-            semesterLabel = "Semester 5",
-            courses = listOf(MarksCourse("26MAT201")),
-            components = listOf(
-                MarksComponent(
-                    examName = "Quiz 1",
-                    academicPeriod = "2026-2027",
-                    examType = "Regular",
-                    cells = listOf(MarkCell("4.0", 4.0, MarkCellStatus.SCORE)),
+        val assignments = listOf(
+            home(
+                "26MAT201",
+                assignment(
+                    title = "Already done",
+                    due = "20 Dec 2026 11:55 PM",
+                    status = "Submitted",
                 ),
-                MarksComponent(
-                    examName = "Midterm",
-                    academicPeriod = "2026-2027",
-                    examType = "Regular",
-                    cells = listOf(MarkCell("18.0", 18.0, MarkCellStatus.SCORE)),
+                submittedAt = date(2026, Calendar.DECEMBER, 20, 10, 0),
+            ),
+            home(
+                "26PHY106",
+                assignment(
+                    title = "Old done",
+                    due = "10 Dec 2026 11:55 PM",
+                    status = "Submitted",
+                ),
+                submittedAt = date(2026, Calendar.DECEMBER, 10, 9, 0),
+            ),
+            home(
+                "26AIE111",
+                assignment(
+                    title = "Fallback done",
+                    due = "21 Dec 2026 8:00 AM",
+                    status = "Submitted",
                 ),
             ),
-            fetchedAt = reportTime,
+            home(
+                "26CSL201",
+                assignment(
+                    title = "Draft lab",
+                    due = "18 Dec 2026 11:55 PM",
+                    status = "Draft - In progress",
+                ),
+            ),
+            home(
+                "26MAT201",
+                assignment(
+                    title = "Late quiz",
+                    due = "19 Dec 2026 11:55 PM",
+                ),
+            ),
         )
 
         val feed = HomeFeedBuilder.build(
             now = now,
             attendance = null,
-            marks = marks,
-            grades = grades,
-            assignments = emptyList(),
-            seenKeys = emptySet(),
-            courseNames = mapOf("26MAT201" to "Mathematics III"),
+            marks = null,
+            grades = null,
+            assignments = assignments,
+            seenAt = emptyMap(),
         )
+        val all = feed.today + feed.earlier
 
-        val items = feed.today
-        val grade = items.filterIsInstance<HomeFeedItem.GradePublished>().single()
-        assertEquals("A+", grade.grade)
-        assertEquals("Artificial Intelligence", grade.courseName)
-        assertEquals("Semester 5", grade.semesterLabel)
-        assertTrue(grade.isNew)
+        val submitted = all.filterIsInstance<HomeFeedItem.AssignmentUpdate>()
+            .filter { it.status == HomeAssignmentStatus.SUBMITTED }
+        assertEquals(setOf("Already done", "Fallback done"), submitted.map { it.title }.toSet())
+        assertEquals(
+            "1 day ago",
+            submitted.single { it.title == "Already done" }.timeLabel,
+        )
+        assertEquals(
+            "4 hrs ago",
+            submitted.single { it.title == "Fallback done" }.timeLabel,
+        )
+        assertTrue(submitted.none { it.isNew })
 
-        val marksItem = items.filterIsInstance<HomeFeedItem.MarksPublished>().single()
-        assertEquals("Midterm", marksItem.componentLabel)
-        assertEquals("Semester 5", marksItem.semesterLabel)
-        assertEquals("Mathematics III", marksItem.courseName)
+        val draft = all.filterIsInstance<HomeFeedItem.AssignmentUpdate>()
+            .single { it.title == "Draft lab" }
+        assertEquals(HomeAssignmentStatus.DRAFT, draft.status)
+        assertEquals("DRAFT · IN PROGRESS", draft.statusLabel)
+        assertTrue(draft.isNew)
+
+        val overdue = all.filterIsInstance<HomeFeedItem.AssignmentUpdate>()
+            .single { it.title == "Late quiz" }
+        assertEquals(HomeAssignmentStatus.PENDING, overdue.status)
+        assertEquals("OVERDUE · Due 19 Dec", overdue.statusLabel)
+
+        assertTrue(all.none { it is HomeFeedItem.AssignmentUpdate && it.title == "Old done" })
     }
 
     @Test
-    fun updatedLabel_handlesRelativeAndFallback() {
+    fun build_capsAssignmentFeedAtFive() {
         val now = date(2026, Calendar.DECEMBER, 21, 12, 0)
-        assertEquals("Not synced yet", HomeFeedBuilder.updatedLabel(now, null))
-        assertEquals("Updated just now", HomeFeedBuilder.updatedLabel(now, now - 20_000))
-        assertEquals("Updated 2 min ago", HomeFeedBuilder.updatedLabel(now, now - 2 * 60_000))
-        assertEquals("Updated 3 hrs ago", HomeFeedBuilder.updatedLabel(now, now - 3 * 3_600_000))
+        val assignments = (1..6).map { index ->
+            home(
+                "C$index",
+                assignment(
+                    title = "Task $index",
+                    due = "22 Dec 2026 11:55 PM",
+                    url = "https://aums/task$index",
+                ),
+            )
+        }
+        val feed = HomeFeedBuilder.build(
+            now = now,
+            attendance = null,
+            marks = null,
+            grades = null,
+            assignments = assignments,
+            seenAt = emptyMap(),
+        )
+        assertEquals(
+            5,
+            (feed.today + feed.earlier).count { it is HomeFeedItem.AssignmentUpdate },
+        )
     }
 
     @Test
-    fun build_addsOverviewCountersAndUpcomingAssignments() {
+    fun build_overview_countsDraftsAndOverdueDraftsAsPending() {
         val now = date(2026, Calendar.DECEMBER, 21, 12, 0)
         val report = attendanceReport(
             listOf(
                 course("26AIE111", held = 40.0, attended = 28.0), // 70%, danger
                 course("26MAT201", held = 40.0, attended = 38.0), // 95%, safe
+                course("26CSL201", held = 40.0, attended = 36.0), // 90%, safe
             ),
-        )
-        val grades = GradesReport(
-            semesterId = "590",
-            semesterLabel = "Semester 5",
-            status = "Result Published.",
-            entries = listOf(
-                GradeEntry("1", "26AIE111", "Artificial Intelligence", "2026-2027", "Theory", "O"),
-                GradeEntry("1", "26MAT201", "Mathematics III", "2026-2027", "Theory", "A"),
-            ),
-            fetchedAt = now,
         )
         val assignments = listOf(
-            HomeAssignment(
-                siteId = "s1",
-                courseCode = "26AIE111",
-                assignment = assignment(
-                    title = "Assignment 3",
-                    due = "25 Dec 2026 11:55 PM",
-                    open = "1 Dec 2026 10:00 AM",
-                ),
+            home(
+                "A",
+                assignment("Overdue draft", due = "10 Dec 2026 11:55 PM", status = "Draft - In progress"),
             ),
-            HomeAssignment(
-                siteId = "s2",
-                courseCode = "26CSL201",
-                assignment = assignment(
-                    title = "Lab Record",
-                    due = "30 Dec 2026 11:55 PM",
-                    open = "1 Dec 2026 10:00 AM",
-                ),
+            home(
+                "B",
+                assignment("Undated draft", due = "", status = "Draft - In progress"),
+            ),
+            home(
+                "C",
+                assignment("Future pending", due = "25 Dec 2026 11:55 PM"),
+            ),
+            home(
+                "D",
+                assignment("Overdue pending", due = "15 Dec 2026 11:55 PM"),
+            ),
+            home(
+                "E",
+                assignment("Submitted", due = "25 Dec 2026 11:55 PM", status = "Submitted"),
             ),
         )
 
@@ -319,29 +357,34 @@ class HomeFeedBuilderTest {
             now = now,
             attendance = report,
             marks = null,
-            grades = grades,
+            grades = null,
             assignments = assignments,
-            seenKeys = emptySet(),
+            seenAt = emptyMap(),
         )
 
         val overview = feed.overview!!
-        assertEquals(2, overview.courseCount)
+        assertEquals(3, overview.courseCount)
         assertEquals(1, overview.atRiskCount)
-        assertEquals(2, overview.pendingAssignments)
-        assertEquals("9.00", overview.expectedSgpa?.formatted)
-        assertEquals(2, overview.expectedSgpa?.gradedCount)
-        assertEquals(66.0, feed.attendance!!.attendedClasses!!, 0.01)
-        assertEquals(80.0, feed.attendance!!.heldClasses!!, 0.01)
-        assertEquals(14.0, feed.attendance!!.absentClasses!!, 0.01)
-
-        assertEquals(listOf("Assignment 3"), feed.today.filterIsInstance<HomeFeedItem.AssignmentDue>().map { it.title })
-        assertEquals(listOf("Lab Record"), feed.upcoming.map { it.title })
+        assertEquals(3, overview.pendingAssignments)
+        val attendance = feed.attendance!!
+        assertEquals(102.0, attendance.attendedClasses!!, 0.01)
+        assertEquals(120.0, attendance.heldClasses!!, 0.01)
+        assertEquals(18.0, attendance.absentClasses!!, 0.01)
     }
 
     @Test
-    fun build_emitsNewestMarkPerCourseAcrossComponents() {
+    fun build_summarizesMarksAndGradesWithinSevenDays() {
         val now = date(2026, Calendar.DECEMBER, 21, 12, 0)
-        val reportTime = date(2026, Calendar.DECEMBER, 21, 9, 0)
+        val grades = GradesReport(
+            semesterId = "590",
+            semesterLabel = "Semester 5",
+            status = "Result Published.",
+            entries = listOf(
+                GradeEntry("1", "26AIE111", "Artificial Intelligence", "2026-2027", "Theory", "A+"),
+                GradeEntry("1", "26MAT201", "Mathematics III", "2026-2027", "Theory", "O"),
+            ),
+            fetchedAt = now,
+        )
         val marks = MarksReport(
             semesterId = "590",
             semesterLabel = "Semester 5",
@@ -366,23 +409,146 @@ class HomeFeedBuilderTest {
                     ),
                 ),
             ),
-            fetchedAt = reportTime,
+            fetchedAt = now,
+        )
+        val seenAt = mapOf(
+            "grade:590:26AIE111:A+" to now - 2 * 24 * 3_600_000L,
+            "grade:590:26MAT201:O" to now - 10 * 24 * 3_600_000L,
+            "marks:590:Quiz 1:2026-2027:26AIE111:8.0" to now - 24 * 3_600_000L,
         )
 
         val feed = HomeFeedBuilder.build(
             now = now,
             attendance = null,
             marks = marks,
-            grades = null,
+            grades = grades,
             assignments = emptyList(),
-            seenKeys = emptySet(),
+            seenAt = seenAt,
         )
 
-        val marksItems = feed.today.filterIsInstance<HomeFeedItem.MarksPublished>()
-        assertEquals(2, marksItems.size)
-        assertEquals("Quiz 1", marksItems[0].componentLabel)
-        assertEquals("Midterm", marksItems[1].componentLabel)
-        assertEquals("Semester 5", marksItems[0].semesterLabel)
+        val items = feed.today + feed.earlier
+
+        val gradeSummary = items.filterIsInstance<HomeFeedItem.GradesSummary>().single()
+        assertEquals(listOf("26AIE111"), gradeSummary.courseCodes)
+        assertEquals(1, gradeSummary.courseCount)
+        assertEquals("Semester 5", gradeSummary.semesterLabel)
+        assertFalse(gradeSummary.isNew)
+        assertEquals(now - 2 * 24 * 3_600_000L, gradeSummary.eventAt)
+
+        val marksSummary = items.filterIsInstance<HomeFeedItem.MarksSummary>().single()
+        assertEquals(listOf("26AIE111", "26MAT201"), marksSummary.courseCodes)
+        assertEquals(2, marksSummary.courseCount)
+        assertEquals("Semester 5", marksSummary.semesterLabel)
+        assertTrue(marksSummary.isNew)
+        assertEquals(now, marksSummary.eventAt)
+    }
+
+    @Test
+    fun build_hidesMarksAndGradesSummariesOlderThanSevenDays() {
+        val now = date(2026, Calendar.DECEMBER, 21, 12, 0)
+        val old = now - 9 * 24 * 3_600_000L
+        val grades = GradesReport(
+            semesterId = "590",
+            semesterLabel = "Semester 5",
+            status = "Result Published.",
+            entries = listOf(
+                GradeEntry("1", "26AIE111", "Artificial Intelligence", "2026-2027", "Theory", "A+"),
+            ),
+            fetchedAt = now,
+        )
+        val marks = MarksReport(
+            semesterId = "590",
+            semesterLabel = "Semester 5",
+            courses = listOf(MarksCourse("26AIE111")),
+            components = listOf(
+                MarksComponent(
+                    examName = "Midterm",
+                    academicPeriod = "2026-2027",
+                    examType = "Regular",
+                    cells = listOf(MarkCell("18.0", 18.0, MarkCellStatus.SCORE)),
+                ),
+            ),
+            fetchedAt = now,
+        )
+        val seenAt = mapOf(
+            "grade:590:26AIE111:A+" to old,
+            "marks:590:Midterm:2026-2027:26AIE111:18.0" to old,
+        )
+
+        val feed = HomeFeedBuilder.build(
+            now = now,
+            attendance = null,
+            marks = marks,
+            grades = grades,
+            assignments = emptyList(),
+            seenAt = seenAt,
+        )
+
+        val items = feed.today + feed.earlier
+        assertTrue(items.none { it is HomeFeedItem.MarksSummary })
+        assertTrue(items.none { it is HomeFeedItem.GradesSummary })
+    }
+
+    @Test
+    fun updatedLabel_handlesRelativeAndFallback() {
+        val now = date(2026, Calendar.DECEMBER, 21, 12, 0)
+        assertEquals("Not synced yet", HomeFeedBuilder.updatedLabel(now, null))
+        assertEquals("Updated just now", HomeFeedBuilder.updatedLabel(now, now - 20_000))
+        assertEquals("Updated 2 min ago", HomeFeedBuilder.updatedLabel(now, now - 2 * 60_000))
+        assertEquals("Updated 3 hrs ago", HomeFeedBuilder.updatedLabel(now, now - 3 * 3_600_000))
+    }
+
+    @Test
+    fun build_addsOverviewCountersAndUpcomingAssignments() {
+        val now = date(2026, Calendar.DECEMBER, 21, 12, 0)
+        val report = attendanceReport(
+            listOf(
+                course("26AIE111", held = 40.0, attended = 28.0), // 70%, danger
+                course("26MAT201", held = 40.0, attended = 38.0), // 95%, safe
+            ),
+        )
+        val assignments = listOf(
+            home(
+                "26AIE111",
+                assignment(
+                    title = "Assignment 3",
+                    due = "25 Dec 2026 11:55 PM",
+                    open = "1 Dec 2026 10:00 AM",
+                ),
+            ),
+            home(
+                "26CSL201",
+                assignment(
+                    title = "Lab Record",
+                    due = "30 Dec 2026 11:55 PM",
+                    open = "1 Dec 2026 10:00 AM",
+                ),
+            ),
+        )
+
+        val feed = HomeFeedBuilder.build(
+            now = now,
+            attendance = report,
+            marks = null,
+            grades = null,
+            assignments = assignments,
+            seenAt = emptyMap(),
+        )
+
+        val overview = feed.overview!!
+        assertEquals(2, overview.courseCount)
+        assertEquals(1, overview.atRiskCount)
+        assertEquals(2, overview.pendingAssignments)
+        val attendance = feed.attendance!!
+        assertEquals(66.0, attendance.attendedClasses!!, 0.01)
+        assertEquals(80.0, attendance.heldClasses!!, 0.01)
+        assertEquals(14.0, attendance.absentClasses!!, 0.01)
+
+        assertEquals(
+            listOf("Assignment 3"),
+            feed.today.filterIsInstance<HomeFeedItem.AssignmentUpdate>().map { it.title },
+        )
+        assertEquals(listOf("Lab Record"), feed.upcoming.map { it.title })
     }
 
     @Test

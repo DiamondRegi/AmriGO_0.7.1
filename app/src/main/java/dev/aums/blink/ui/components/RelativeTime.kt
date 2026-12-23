@@ -12,23 +12,27 @@ object RelativeTime {
 
     private const val PATTERN_DAY = "d MMM"
 
-    fun updatedLabel(now: Long, timestamp: Long): String {
+    fun updatedLabel(now: Long, timestamp: Long): String =
+        "Updated ${elapsedLabel(now, timestamp)}"
+
+    /** Bare relative label ("2 days ago") for feed summaries. */
+    fun elapsedLabel(now: Long, timestamp: Long): String {
         val diff = (now - timestamp).coerceAtLeast(0)
         val minutes = diff / 60_000
         return when {
-            minutes < 1 -> "Updated just now"
-            minutes < 60 -> "Updated $minutes min ago"
+            minutes < 1 -> "just now"
+            minutes < 60 -> "$minutes min ago"
             minutes < 24 * 60 -> {
                 val hours = minutes / 60
-                "Updated $hours ${if (hours == 1L) "hr" else "hrs"} ago"
+                "$hours ${if (hours == 1L) "hr" else "hrs"} ago"
             }
 
             minutes < 7 * 24 * 60 -> {
                 val days = minutes / (24 * 60)
-                "Updated $days ${if (days == 1L) "day" else "days"} ago"
+                "$days ${if (days == 1L) "day" else "days"} ago"
             }
 
-            else -> "Updated ${SimpleDateFormat(PATTERN_DAY, Locale.US).format(Date(timestamp))}"
+            else -> SimpleDateFormat(PATTERN_DAY, Locale.US).format(Date(timestamp))
         }
     }
 }

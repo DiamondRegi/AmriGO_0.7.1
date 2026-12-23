@@ -27,6 +27,9 @@ interface HomeSeenDao {
     @Query("SELECT item_key FROM home_feed_seen WHERE account_key = :accountKey")
     suspend fun getSeenKeys(accountKey: String): List<String>
 
+    @Query("SELECT * FROM home_feed_seen WHERE account_key = :accountKey")
+    suspend fun getSeenEntries(accountKey: String): List<CachedFeedSeenEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertSeen(entries: List<CachedFeedSeenEntity>)
 

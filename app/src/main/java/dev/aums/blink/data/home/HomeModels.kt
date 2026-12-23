@@ -1,7 +1,6 @@
 package dev.aums.blink.data.home
 
 import dev.aums.blink.data.attendance.AttendanceCourse
-import dev.aums.blink.data.grades.ExpectedSgpa
 import dev.aums.blink.data.profile.StudentProfile
 import dev.aums.blink.data.sites.AssignmentSummary
 
@@ -33,7 +32,6 @@ data class HomeAttendanceSummary(
 data class HomeOverview(
     val courseCount: Int,
     val atRiskCount: Int,
-    val expectedSgpa: ExpectedSgpa?,
     val pendingAssignments: Int,
 )
 
@@ -42,50 +40,58 @@ data class HomeAssignment(
     val siteId: String,
     val courseCode: String,
     val assignment: AssignmentSummary,
+    /** Exact submission time from the assignment detail page when known. */
+    val submittedAt: Long? = null,
 )
+
+enum class HomeAssignmentStatus {
+    SUBMITTED,
+    DRAFT,
+    PENDING,
+}
 
 sealed interface HomeFeedItem {
     val key: String
     val eventAt: Long
     val isNew: Boolean
 
-    data class AssignmentDue(
+    /**
+     * Underlying per-course keys recorded in the seen table so first-seen
+     * timestamps stay accurate even when the card is a summary.
+     */
+    val memberKeys: List<String>
+        get() = listOf(key)
+
+    data class AssignmentUpdate(
         override val key: String,
         override val eventAt: Long,
         override val isNew: Boolean,
         val title: String,
         val courseCode: String,
-        val dueLabel: String,
+        val status: HomeAssignmentStatus,
+        val statusLabel: String,
+        val timeLabel: String?,
         val detailUrl: String,
     ) : HomeFeedItem
 
-    data class AssignmentReleased(
+    data class MarksSummary(
         override val key: String,
         override val eventAt: Long,
         override val isNew: Boolean,
-        val title: String,
-        val courseCode: String,
-        val detailUrl: String,
+        override val memberKeys: List<String>,
+        val semesterLabel: String,
+        val courseCodes: List<String>,
+        val courseCount: Int,
     ) : HomeFeedItem
 
-    data class GradePublished(
+    data class GradesSummary(
         override val key: String,
         override val eventAt: Long,
         override val isNew: Boolean,
-        val courseCode: String,
-        val courseName: String,
-        val grade: String,
+        override val memberKeys: List<String>,
         val semesterLabel: String,
-    ) : HomeFeedItem
-
-    data class MarksPublished(
-        override val key: String,
-        override val eventAt: Long,
-        override val isNew: Boolean,
-        val courseCode: String,
-        val courseName: String?,
-        val componentLabel: String,
-        val semesterLabel: String,
+        val courseCodes: List<String>,
+        val courseCount: Int,
     ) : HomeFeedItem
 }
 
@@ -94,7 +100,7 @@ data class HomeFeed(
     val today: List<HomeFeedItem>,
     val earlier: List<HomeFeedItem>,
     val lastSyncedAt: Long?,
-    val upcoming: List<HomeFeedItem.AssignmentDue> = emptyList(),
+    val upcoming: List<HomeFeedItem.AssignmentUpdate> = emptyList(),
     val overview: HomeOverview? = null,
 )
 
@@ -105,7 +111,7 @@ data class HomeUiState(
     val attendance: HomeAttendanceSummary? = null,
     val overview: HomeOverview? = null,
     val today: List<HomeFeedItem> = emptyList(),
-    val upcoming: List<HomeFeedItem.AssignmentDue> = emptyList(),
+    val upcoming: List<HomeFeedItem.AssignmentUpdate> = emptyList(),
     val earlier: List<HomeFeedItem> = emptyList(),
     val lastSyncedAt: Long? = null,
     val isSyncing: Boolean = true,

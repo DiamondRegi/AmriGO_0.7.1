@@ -31,8 +31,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
@@ -76,8 +76,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import dev.aums.blink.R
-import dev.aums.blink.data.grades.ExpectedSgpa
 import dev.aums.blink.data.home.AttendanceSeverity
+import dev.aums.blink.data.home.HomeAssignmentStatus
 import dev.aums.blink.data.home.HomeAttendanceSummary
 import dev.aums.blink.data.home.HomeFeedBuilder
 import dev.aums.blink.data.home.HomeFeedItem
@@ -86,6 +86,7 @@ import dev.aums.blink.data.home.HomeUiState
 import dev.aums.blink.data.profile.ProgramBranchFormatter
 import dev.aums.blink.ui.components.AmriGoLoadingIndicator
 import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
+import dev.aums.blink.ui.components.RelativeTime
 import dev.aums.blink.ui.components.StudentAvatar
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
@@ -156,7 +157,9 @@ fun HomeScreen(
     val displayName = state.profile?.name?.takeIf { it.isNotBlank() } ?: "Student"
 
     LaunchedEffect(state.today, state.upcoming, state.earlier) {
-        val keys = (state.today + state.upcoming + state.earlier).map { it.key }
+        val keys = (state.today + state.upcoming + state.earlier)
+            .flatMap { it.memberKeys }
+            .distinct()
         if (keys.isNotEmpty()) onMarkSeen(keys)
     }
 
@@ -243,7 +246,6 @@ fun HomeScreen(
                                     overview = overview,
                                     attendance = state.attendance,
                                     onOpenAttendance = onOpenAttendance,
-                                    onOpenGrades = onOpenGrades,
                                     onOpenSites = onOpenSites,
                                 )
                             }
@@ -263,8 +265,7 @@ fun HomeScreen(
                         item(key = "skeleton-grade") { SkeletonWideCard() }
                     } else {
                         val attendance = state.attendance
-                        val sgpa = state.overview?.expectedSgpa
-                        val hasToday = attendance != null || sgpa != null || state.today.isNotEmpty()
+                        val hasToday = attendance != null || state.today.isNotEmpty()
                         if (!hasToday && state.upcoming.isEmpty() && state.earlier.isEmpty()) {
                             item(key = "empty") { EmptyFeedCard() }
                         }
@@ -279,30 +280,20 @@ fun HomeScreen(
                                     )
                                 }
                             }
-                            sgpa?.let { expected ->
-                                item(key = "sgpa") {
-                                    SgpaCard(
-                                        sgpa = expected,
-                                        onClick = onOpenGrades,
-                                    )
-                                }
-                            }
                             items(
                                 count = state.today.size,
                                 key = { index -> state.today[index].key },
                             ) { index ->
                                 FeedCard(
                                     item = state.today[index],
+                                    now = now,
                                     onClick = { item ->
                                         when (item) {
-                                            is HomeFeedItem.AssignmentDue ->
+                                            is HomeFeedItem.AssignmentUpdate ->
                                                 onOpenAssignment(item.detailUrl)
 
-                                            is HomeFeedItem.AssignmentReleased ->
-                                                onOpenAssignment(item.detailUrl)
-
-                                            is HomeFeedItem.GradePublished -> onOpenGrades
-                                            is HomeFeedItem.MarksPublished -> onOpenMarks
+                                            is HomeFeedItem.MarksSummary -> onOpenMarks
+                                            is HomeFeedItem.GradesSummary -> onOpenGrades
                                         }
                                     },
                                 )
@@ -318,6 +309,7 @@ fun HomeScreen(
                                 val item = state.upcoming[index]
                                 FeedCard(
                                     item = item,
+                                    now = now,
                                     onClick = { onOpenAssignment(item.detailUrl) },
                                 )
                             }
@@ -331,16 +323,14 @@ fun HomeScreen(
                             ) { index ->
                                 FeedCard(
                                     item = state.earlier[index],
+                                    now = now,
                                     onClick = { item ->
                                         when (item) {
-                                            is HomeFeedItem.AssignmentDue ->
+                                            is HomeFeedItem.AssignmentUpdate ->
                                                 onOpenAssignment(item.detailUrl)
 
-                                            is HomeFeedItem.AssignmentReleased ->
-                                                onOpenAssignment(item.detailUrl)
-
-                                            is HomeFeedItem.GradePublished -> onOpenGrades
-                                            is HomeFeedItem.MarksPublished -> onOpenMarks
+                                            is HomeFeedItem.MarksSummary -> onOpenMarks
+                                            is HomeFeedItem.GradesSummary -> onOpenGrades
                                         }
                                     },
                                 )
@@ -545,7 +535,6 @@ private fun OverviewGrid(
     overview: HomeOverview,
     attendance: HomeAttendanceSummary?,
     onOpenAttendance: () -> Unit,
-    onOpenGrades: () -> Unit,
     onOpenSites: () -> Unit,
 ) {
     val held = attendance?.heldClasses
@@ -558,20 +547,12 @@ private fun OverviewGrid(
     val attendedCaption = attendance?.absentClasses?.let { absent ->
         "${formatClassCount(absent)} absent"
     }
-    val sgpa = overview.expectedSgpa
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            StatTile(
-                modifier = Modifier.weight(1f),
-                label = "Classes attended",
-                value = attendedValue,
-                caption = attendedCaption,
-                onClick = onOpenAttendance,
-            )
             StatTile(
                 modifier = Modifier.weight(1f),
                 label = "Courses",
@@ -583,37 +564,111 @@ private fun OverviewGrid(
                 },
                 onClick = onOpenAttendance,
             )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
             StatTile(
                 modifier = Modifier.weight(1f),
-                label = "Expected SGPA",
-                value = sgpa?.formatted ?: "—",
-                caption = when {
-                    sgpa == null -> "No grades yet"
-                    sgpa.backlogCount > 0 ->
-                        "${sgpa.letter} · ${sgpa.backlogCount} backlog"
+                label = "Classes attended",
+                value = attendedValue,
+                caption = attendedCaption,
+                onClick = onOpenAttendance,
+            )
+        }
+        OpenAssignmentsTile(
+            pending = overview.pendingAssignments,
+            onClick = onOpenSites,
+        )
+    }
+}
 
-                    else -> "${sgpa.letter} · ${sgpa.gradedCount} graded"
-                },
-                accent = sgpa?.let(::sgpaColor),
-                onClick = onOpenGrades,
+@Composable
+private fun OpenAssignmentsTile(
+    pending: Int,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = CardShape,
+        color = AmriGo.SurfaceContainer,
+        contentColor = AmriGo.OnSurface,
+        border = BorderStroke(1.dp, AmriGo.Outline),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "Open assignments",
+                style = AmriGoType.Caption,
+                color = AmriGo.OnSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            StatTile(
-                modifier = Modifier.weight(1f),
-                label = "Open assignments",
-                value = overview.pendingAssignments.toString(),
-                caption = if (overview.pendingAssignments > 0) {
-                    "Across course sites"
-                } else {
-                    "Nothing pending"
-                },
-                onClick = onOpenSites,
-            )
+            if (pending > 0) {
+                Text(
+                    text = pending.toString(),
+                    style = AmriGoType.Wordmark,
+                    color = AmriGo.OnSurface,
+                    maxLines = 1,
+                )
+                Text(
+                    text = "Across course sites",
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
+                    maxLines = 1,
+                )
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SmileyFace(
+                        color = AmriGo.Primary,
+                        modifier = Modifier.size(26.dp),
+                    )
+                    Text(
+                        text = "All caught up",
+                        style = AmriGoType.Wordmark,
+                        color = AmriGo.Primary,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun SmileyFace(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val stroke = size.minDimension * 0.09f
+        drawCircle(
+            color = color,
+            radius = (size.minDimension - stroke) / 2f,
+            style = Stroke(width = stroke),
+        )
+        val eyeRadius = size.minDimension * 0.055f
+        drawCircle(
+            color = color,
+            radius = eyeRadius,
+            center = Offset(size.width * 0.36f, size.height * 0.38f),
+        )
+        drawCircle(
+            color = color,
+            radius = eyeRadius,
+            center = Offset(size.width * 0.64f, size.height * 0.38f),
+        )
+        drawArc(
+            color = color,
+            startAngle = 20f,
+            sweepAngle = 140f,
+            useCenter = false,
+            topLeft = Offset(size.width * 0.27f, size.height * 0.28f),
+            size = Size(size.width * 0.46f, size.height * 0.46f),
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
     }
 }
 
@@ -658,63 +713,6 @@ private fun StatTile(
                     color = accent ?: AmriGo.OnSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-private fun sgpaColor(sgpa: ExpectedSgpa): Color =
-    if (sgpa.backlogCount > 0) AmriGo.Danger else AmriGo.Primary
-
-@Composable
-private fun SgpaCard(
-    sgpa: ExpectedSgpa,
-    onClick: () -> Unit,
-) {
-    val accent = sgpaColor(sgpa)
-    HomeCard(onClick = onClick) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = "EXPECTED SGPA",
-                    style = AmriGoType.Eyebrow,
-                    color = accent,
-                )
-                Text(
-                    text = sgpa.formatted,
-                    style = AmriGoType.Display,
-                    color = AmriGo.OnSurface,
-                )
-                Text(
-                    text = if (sgpa.backlogCount > 0) {
-                        "${sgpa.passedCount} passed · ${sgpa.backlogCount} backlog"
-                    } else {
-                        "Estimated from ${sgpa.gradedCount} graded " +
-                            if (sgpa.gradedCount == 1) "course" else "courses"
-                    },
-                    style = AmriGoType.BodySmall,
-                    color = AmriGo.OnSurfaceVariant,
-                )
-            }
-            Surface(
-                shape = ControlShape,
-                color = accent.copy(alpha = 0.15f),
-                contentColor = accent,
-                border = BorderStroke(1.dp, accent.copy(alpha = 0.30f)),
-            ) {
-                Text(
-                    text = sgpa.letter,
-                    style = AmriGoType.SgpaLetter,
-                    color = accent,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
             }
         }
@@ -1019,68 +1017,57 @@ private fun AccentPill(
 @Composable
 private fun FeedCard(
     item: HomeFeedItem,
+    now: Long,
     onClick: (HomeFeedItem) -> Unit,
 ) {
     when (item) {
-        is HomeFeedItem.AssignmentDue -> DueCard(item) { onClick(item) }
-        is HomeFeedItem.AssignmentReleased -> ReleasedCard(item) { onClick(item) }
-        is HomeFeedItem.GradePublished -> GradeCard(item) { onClick(item) }
-        is HomeFeedItem.MarksPublished -> MarksCard(item) { onClick(item) }
+        is HomeFeedItem.AssignmentUpdate -> AssignmentUpdateCard(item) { onClick(item) }
+        is HomeFeedItem.MarksSummary -> PublishedSummaryCard(
+            eyebrow = "MARKS PUBLISHED",
+            icon = Icons.Filled.Star,
+            semesterLabel = item.semesterLabel,
+            courseCodes = item.courseCodes,
+            courseCount = item.courseCount,
+            eventAt = item.eventAt,
+            isNew = item.isNew,
+            now = now,
+        ) { onClick(item) }
+
+        is HomeFeedItem.GradesSummary -> PublishedSummaryCard(
+            eyebrow = "GRADES PUBLISHED",
+            icon = Icons.Filled.CheckCircle,
+            semesterLabel = item.semesterLabel,
+            courseCodes = item.courseCodes,
+            courseCount = item.courseCount,
+            eventAt = item.eventAt,
+            isNew = item.isNew,
+            now = now,
+        ) { onClick(item) }
     }
 }
 
 @Composable
-private fun DueCard(
-    item: HomeFeedItem.AssignmentDue,
+private fun AssignmentUpdateCard(
+    item: HomeFeedItem.AssignmentUpdate,
     onClick: () -> Unit,
 ) {
+    val accent = when (item.status) {
+        HomeAssignmentStatus.SUBMITTED -> AmriGo.Primary
+        HomeAssignmentStatus.DRAFT -> AmriGo.Warning
+        HomeAssignmentStatus.PENDING -> AmriGo.Danger
+    }
+    val icon = when (item.status) {
+        HomeAssignmentStatus.SUBMITTED -> Icons.Filled.CheckCircle
+        HomeAssignmentStatus.DRAFT -> Icons.Filled.Create
+        HomeAssignmentStatus.PENDING -> Icons.Filled.DateRange
+    }
     HomeCard(onClick = onClick) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            IconTile(icon = Icons.Filled.DateRange)
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                AccentPill(text = item.dueLabel, color = AmriGo.Danger)
-                Text(
-                    text = item.title,
-                    style = AmriGoType.Title,
-                    color = AmriGo.OnSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = item.courseCode,
-                    style = AmriGoType.Caption,
-                    color = AmriGo.OnSurfaceVariant,
-                )
-            }
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = AmriGo.OnSurfaceVariant,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun ReleasedCard(
-    item: HomeFeedItem.AssignmentReleased,
-    onClick: () -> Unit,
-) {
-    HomeCard(onClick = onClick) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            IconTile(icon = Icons.Filled.Add)
+            IconTile(icon = icon, tint = accent)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1089,6 +1076,7 @@ private fun ReleasedCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    AccentPill(text = item.statusLabel, color = accent)
                     if (item.isNew) {
                         Box(
                             modifier = Modifier
@@ -1100,12 +1088,6 @@ private fun ReleasedCard(
                             style = AmriGoType.Eyebrow,
                             color = AmriGo.Primary,
                         )
-                    } else {
-                        Text(
-                            text = "RELEASED",
-                            style = AmriGoType.Eyebrow,
-                            color = AmriGo.OnSurfaceVariant,
-                        )
                     }
                 }
                 Text(
@@ -1116,7 +1098,9 @@ private fun ReleasedCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = item.courseCode,
+                    text = listOfNotNull(item.courseCode, item.timeLabel)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · "),
                     style = AmriGoType.Caption,
                     color = AmriGo.OnSurfaceVariant,
                 )
@@ -1132,8 +1116,15 @@ private fun ReleasedCard(
 }
 
 @Composable
-private fun GradeCard(
-    item: HomeFeedItem.GradePublished,
+private fun PublishedSummaryCard(
+    eyebrow: String,
+    icon: ImageVector,
+    semesterLabel: String,
+    courseCodes: List<String>,
+    courseCount: Int,
+    eventAt: Long,
+    isNew: Boolean,
+    now: Long,
     onClick: () -> Unit,
 ) {
     HomeCard(onClick = onClick) {
@@ -1142,6 +1133,7 @@ private fun GradeCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            IconTile(icon = icon)
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1151,99 +1143,50 @@ private fun GradeCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Grade published",
-                        style = AmriGoType.Caption,
-                        color = AmriGo.OnSurfaceVariant,
-                    )
-                    if (item.semesterLabel.isNotBlank()) {
-                        AccentPill(text = item.semesterLabel, color = AmriGo.Secondary)
-                    }
-                }
-                Text(
-                    text = listOf(item.courseCode, item.courseName)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · "),
-                    style = AmriGoType.Title,
-                    color = AmriGo.OnSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = if (item.isNew) "New" else "Seen today",
-                    style = AmriGoType.Caption,
-                    color = if (item.isNew) AmriGo.Primary else AmriGo.OnSurfaceVariant,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(
-                        color = AmriGo.Primary.copy(alpha = 0.15f),
-                        shape = ControlShape,
-                    )
-                    .border(
-                        width = 1.dp,
-                        color = AmriGo.Primary.copy(alpha = 0.30f),
-                        shape = ControlShape,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = item.grade,
-                    style = AmriGoType.Wordmark,
-                    color = AmriGo.Primary,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun MarksCard(
-    item: HomeFeedItem.MarksPublished,
-    onClick: () -> Unit,
-) {
-    HomeCard(onClick = onClick) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = "Published",
+                        text = eyebrow,
                         style = AmriGoType.Eyebrow,
                         color = AmriGo.Primary,
                     )
-                    if (item.semesterLabel.isNotBlank()) {
-                        AccentPill(text = item.semesterLabel, color = AmriGo.Secondary)
+                    if (semesterLabel.isNotBlank()) {
+                        AccentPill(text = semesterLabel, color = AmriGo.Secondary)
+                    }
+                    if (isNew) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .background(AmriGo.Primary, CircleShape),
+                        )
+                        Text(
+                            text = "NEW",
+                            style = AmriGoType.Eyebrow,
+                            color = AmriGo.Primary,
+                        )
                     }
                 }
                 Text(
-                    text = listOf(item.courseCode, item.courseName.orEmpty())
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · "),
+                    text = courseCodes.joinToString(" · "),
                     style = AmriGoType.Title,
                     color = AmriGo.OnSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (item.componentLabel.isNotBlank()) {
-                    Text(
-                        text = item.componentLabel,
-                        style = AmriGoType.Caption,
-                        color = AmriGo.OnSurfaceVariant,
-                    )
-                }
+                Text(
+                    text = buildString {
+                        append(courseCount)
+                        append(if (courseCount == 1) " course" else " courses")
+                        append(" · ")
+                        append(RelativeTime.elapsedLabel(now, eventAt))
+                    },
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
+                )
             }
+            Icon(
+                imageVector = Icons.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = AmriGo.OnSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }
@@ -1268,7 +1211,10 @@ private fun HomeCard(
 }
 
 @Composable
-private fun IconTile(icon: ImageVector) {
+private fun IconTile(
+    icon: ImageVector,
+    tint: Color = AmriGo.Primary,
+) {
     Box(
         modifier = Modifier
             .size(40.dp)
@@ -1279,7 +1225,7 @@ private fun IconTile(icon: ImageVector) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = AmriGo.Primary,
+            tint = tint,
             modifier = Modifier.size(20.dp),
         )
     }
