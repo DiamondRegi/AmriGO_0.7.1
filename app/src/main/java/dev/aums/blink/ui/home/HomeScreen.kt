@@ -80,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
+import androidx.compose.ui.unit.sp
 import dev.aums.blink.R
 import dev.aums.blink.data.home.AttendanceSeverity
 import dev.aums.blink.data.home.HomeAssignmentStatus
@@ -630,31 +631,45 @@ private fun OpenAssignmentsTile(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = pending.toString(),
-                            style = AmriGoType.Display,
-                            color = AmriGo.OnSurface,
-                            maxLines = 1,
-                        )
-                        if (pending > 0) {
+                    if (pending > 0) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Text(
+                                text = pending.toString(),
+                                style = AmriGoType.Display,
+                                color = AmriGo.OnSurface,
+                                maxLines = 1,
+                            )
                             AccentPill(
                                 text = if (pending == 1) "Pending task" else "Pending tasks",
                                 color = accent,
                                 verticalPadding = 4.dp,
                             )
-                        } else {
-                            Text(
-                                text = "You're all caught up!",
-                                style = AmriGoType.Body,
-                                color = AmriGo.OnSurfaceVariant,
-                                maxLines = 2,
-                            )
                         }
+                    } else {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = "You're all caught up!",
+                            style = AmriGoType.Wordmark.copy(
+                                fontSize = 21.sp,
+                                lineHeight = 26.sp,
+                                letterSpacing = (-0.3).sp,
+                            ),
+                            color = AmriGo.OnSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "No pending assignments at the moment.",
+                            style = AmriGoType.BodySmall,
+                            color = AmriGo.OnSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 AssignmentIllustration(
@@ -702,25 +717,11 @@ private fun OpenAssignmentsTile(
                         modifier = Modifier.size(18.dp),
                     )
                 } else {
-                    Icon(
-                        imageVector = Icons.Filled.CheckCircle,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = "No pending assignments",
-                        style = AmriGoType.BodySmall,
-                        color = AmriGo.OnSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
                     AccentPill(
                         text = "All clear",
                         color = accent,
-                        icon = Icons.Filled.Star,
-                        verticalPadding = 3.dp,
+                        icon = Icons.Filled.CheckCircle,
+                        verticalPadding = 4.dp,
                     )
                 }
             }
@@ -920,50 +921,72 @@ private fun AssignmentIllustration(
                 cap = StrokeCap.Round,
             )
         } else {
-            // Sparkle ticks top-right
+            // Accent tick top-right
             drawLine(
                 color = accent,
-                start = Offset(w * 0.80f, h * 0.06f),
-                end = Offset(w * 0.86f, h * 0.15f),
+                start = Offset(w * 0.82f, h * 0.08f),
+                end = Offset(w * 0.90f, h * 0.22f),
                 strokeWidth = unit * 0.035f,
                 cap = StrokeCap.Round,
             )
-            drawLine(
-                color = accent,
-                start = Offset(w * 0.92f, h * 0.16f),
-                end = Offset(w * 0.95f, h * 0.26f),
-                strokeWidth = unit * 0.035f,
-                cap = StrokeCap.Round,
-            )
-            // Check circle
-            val center = Offset(w * 0.52f, h * 0.52f)
-            val radius = unit * 0.36f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(accent, accent.copy(alpha = 0.72f)),
-                    center = Offset(center.x - radius * 0.3f, center.y - radius * 0.35f),
-                    radius = radius * 1.6f,
-                ),
-                radius = radius,
-                center = center,
-            )
-            val check = Path().apply {
-                moveTo(w * 0.37f, h * 0.52f)
-                lineTo(w * 0.48f, h * 0.63f)
-                lineTo(w * 0.68f, h * 0.40f)
+            // Clipboard, slightly tilted
+            rotate(degrees = -8f, pivot = Offset(w * 0.50f, h * 0.52f)) {
+                val bodyLeft = w * 0.24f
+                val bodyTop = h * 0.16f
+                val bodyWidth = w * 0.52f
+                val bodyHeight = h * 0.70f
+                val corner = CornerRadius(unit * 0.07f)
+                drawRoundRect(
+                    color = accent.copy(alpha = 0.20f),
+                    topLeft = Offset(bodyLeft, bodyTop),
+                    size = Size(bodyWidth, bodyHeight),
+                    cornerRadius = corner,
+                )
+                drawRoundRect(
+                    color = accent,
+                    topLeft = Offset(bodyLeft, bodyTop),
+                    size = Size(bodyWidth, bodyHeight),
+                    cornerRadius = corner,
+                    style = Stroke(width = unit * 0.035f),
+                )
+                drawRoundRect(
+                    color = accent,
+                    topLeft = Offset(w * 0.40f, h * 0.07f),
+                    size = Size(w * 0.20f, h * 0.17f),
+                    cornerRadius = CornerRadius(unit * 0.05f),
+                )
+                val check = Path().apply {
+                    moveTo(w * 0.35f, h * 0.46f)
+                    lineTo(w * 0.44f, h * 0.55f)
+                    lineTo(w * 0.58f, h * 0.38f)
+                }
+                drawPath(
+                    path = check,
+                    color = accent,
+                    style = Stroke(width = unit * 0.05f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+                drawLine(
+                    color = accent.copy(alpha = 0.55f),
+                    start = Offset(w * 0.36f, h * 0.66f),
+                    end = Offset(w * 0.58f, h * 0.66f),
+                    strokeWidth = unit * 0.04f,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = accent.copy(alpha = 0.55f),
+                    start = Offset(w * 0.36f, h * 0.76f),
+                    end = Offset(w * 0.52f, h * 0.76f),
+                    strokeWidth = unit * 0.04f,
+                    cap = StrokeCap.Round,
+                )
             }
-            drawPath(
-                path = check,
-                color = AmriGo.OnPrimary,
-                style = Stroke(width = unit * 0.07f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
             drawSparkle(
-                center = Offset(w * 0.20f, h * 0.30f),
-                radius = unit * 0.07f,
+                center = Offset(w * 0.16f, h * 0.32f),
+                radius = unit * 0.065f,
                 color = accent,
             )
             drawSparkle(
-                center = Offset(w * 0.88f, h * 0.44f),
+                center = Offset(w * 0.92f, h * 0.66f),
                 radius = unit * 0.055f,
                 color = accent,
             )

@@ -271,3 +271,9 @@
 - Changes: `OpenAssignmentsTile` rebuilt as a two-section hero card (`ClipboardCheckGlyph`, `ClockGlyph`, `AssignmentIllustration` all Compose Canvas artwork in `AmriGo.Primary`/`Warning`/`Danger` severity tiers, no platform emoji); zero state shows the reference layout with `All clear` pill; removed the old face-only `AssignmentFace`/`FaceMood` code. Bumped to `0.6.8` (`versionCode 34`).
 - Verification: 94 unit tests pass, lint 0 errors, signed release built and installed on `55006ce6`; verified both pending and zero states on device.
 - Next: Commit v0.6.8.
+
+## 2026-12-23 (v0.6.9 Open assignments zero-state tile)
+- Requested: update the zero state to the new reference — no big "0"; show "You're all caught up!" as the heading with "No pending assignments at the moment." beneath, a tilted clipboard-with-check illustration with sparkles, and a single left-aligned "All clear" pill in the footer.
+- Changes: zero branch of `OpenAssignmentsTile` now renders the headline (Space Grotesk 21sp) + subtitle, and the footer shows only the `All clear` pill with a circled-check icon; zero branch of `AssignmentIllustration` draws the tilted clipboard + check + sparkles (same artwork as pending, minus clock badge) in `AmriGo.Primary`; removed the unused `Star`/`CheckCircle` footer row. Pending layout unchanged. Bumped to `0.6.9` (`versionCode 35`).
+- Verification: 94 unit tests pass, lint 0 errors, signed release built and installed on `55006ce6`; zero state verified on device.
+- Next: Commit v0.6.9.

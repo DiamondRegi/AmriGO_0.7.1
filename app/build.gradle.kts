@@ -26,8 +26,8 @@ android {
         applicationId = "dev.aums.blink"
         minSdk = 26
         targetSdk = 37
-        versionCode = 34
-        versionName = "0.6.8"
+        versionCode = 35
+        versionName = "0.6.9"
     }
 
     signingConfigs {
