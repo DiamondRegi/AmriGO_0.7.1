@@ -290,3 +290,9 @@
 - Changes: `AssignmentUpdateCard` now renders the course code as a muted `AccentPill` (AmriGo.Secondary) alongside the relative time label (e.g. `26AIE115` tag + `1 day ago`) instead of plain `code · time` text. Bumped to `0.6.11` (`versionCode 37`).
 - Verification: 96 unit tests pass, lint 0 errors, signed release installed on `55006ce6`; verified pill tags on Upcoming/Submitted cards.
 - Next: Commit v0.6.11.
+
+## 2026-12-23 (v0.6.12 move course-code tag to top row)
+- Requested: move the course-code tag on assignment cards to the top (chip row).
+- Changes: `AssignmentUpdateCard` now places the course-code pill in the top `FlowRow` alongside the status pill and NEW badge (wraps when a long due label + tag + NEW don't fit); the bottom line only shows the relative time for submitted items. Bumped to `0.6.12` (`versionCode 38`).
+- Verification: 96 unit tests pass, lint 0 errors, signed release installed on `55006ce6`; verified on device.
+- Next: Commit v0.6.12.

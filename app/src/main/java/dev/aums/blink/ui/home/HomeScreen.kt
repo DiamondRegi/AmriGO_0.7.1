@@ -15,6 +15,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1388,6 +1390,7 @@ private fun FeedCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AssignmentUpdateCard(
     item: HomeFeedItem.AssignmentUpdate,
@@ -1414,22 +1417,31 @@ private fun AssignmentUpdateCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     AccentPill(text = item.statusLabel, color = accent)
+                    if (item.courseCode.isNotBlank()) {
+                        AccentPill(text = item.courseCode, color = AmriGo.Secondary)
+                    }
                     if (item.isNew) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .background(AmriGo.Primary, CircleShape),
-                        )
-                        Text(
-                            text = "NEW",
-                            style = AmriGoType.Eyebrow,
-                            color = AmriGo.Primary,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .background(AmriGo.Primary, CircleShape),
+                            )
+                            Text(
+                                text = "NEW",
+                                style = AmriGoType.Eyebrow,
+                                color = AmriGo.Primary,
+                            )
+                        }
                     }
                 }
                 Text(
@@ -1439,24 +1451,12 @@ private fun AssignmentUpdateCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (item.courseCode.isNotBlank()) {
-                        AccentPill(
-                            text = item.courseCode,
-                            color = AmriGo.Secondary,
-                            verticalPadding = 1.dp,
-                        )
-                    }
-                    if (!item.timeLabel.isNullOrBlank()) {
-                        Text(
-                            text = item.timeLabel,
-                            style = AmriGoType.Caption,
-                            color = AmriGo.OnSurfaceVariant,
-                        )
-                    }
+                if (!item.timeLabel.isNullOrBlank()) {
+                    Text(
+                        text = item.timeLabel,
+                        style = AmriGoType.Caption,
+                        color = AmriGo.OnSurfaceVariant,
+                    )
                 }
             }
             Icon(
