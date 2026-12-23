@@ -53,12 +53,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -588,6 +593,11 @@ private fun OpenAssignmentsTile(
     pending: Int,
     onClick: () -> Unit,
 ) {
+    val accent = when {
+        pending <= 2 -> AmriGo.Primary
+        pending <= 5 -> AmriGo.Warning
+        else -> AmriGo.Danger
+    }
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
@@ -596,134 +606,389 @@ private fun OpenAssignmentsTile(
         contentColor = AmriGo.OnSurface,
         border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = "Open assignments",
-                    style = AmriGoType.Caption,
-                    color = AmriGo.OnSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        ClipboardCheckGlyph(
+                            color = accent,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Text(
+                            text = "Open assignments",
+                            style = AmriGoType.Title,
+                            color = AmriGo.OnSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = pending.toString(),
+                            style = AmriGoType.Display,
+                            color = AmriGo.OnSurface,
+                            maxLines = 1,
+                        )
+                        if (pending > 0) {
+                            AccentPill(
+                                text = if (pending == 1) "Pending task" else "Pending tasks",
+                                color = accent,
+                                verticalPadding = 4.dp,
+                            )
+                        } else {
+                            Text(
+                                text = "You're all caught up!",
+                                style = AmriGoType.Body,
+                                color = AmriGo.OnSurfaceVariant,
+                                maxLines = 2,
+                            )
+                        }
+                    }
+                }
+                AssignmentIllustration(
+                    pending = pending,
+                    accent = accent,
+                    modifier = Modifier.size(width = 88.dp, height = 84.dp),
                 )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(AmriGo.OutlineSubtle),
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 if (pending > 0) {
-                    Text(
-                        text = pending.toString(),
-                        style = AmriGoType.Wordmark,
-                        color = AmriGo.OnSurface,
-                        maxLines = 1,
+                    ClockGlyph(
+                        color = AmriGo.OnSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
                     )
                     Text(
                         text = if (pending == 1) "1 task to finish" else "$pending tasks to finish",
-                        style = AmriGoType.Caption,
+                        style = AmriGoType.BodySmall,
                         color = AmriGo.OnSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "View assignments",
+                        style = AmriGoType.Chip,
+                        color = accent,
+                        maxLines = 1,
+                    )
+                    Icon(
+                        imageVector = Icons.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp),
                     )
                 } else {
-                    Text(
-                        text = "All caught up",
-                        style = AmriGoType.Wordmark,
-                        color = AmriGo.Primary,
-                        maxLines = 1,
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "Nothing pending",
-                        style = AmriGoType.Caption,
+                        text = "No pending assignments",
+                        style = AmriGoType.BodySmall,
                         color = AmriGo.OnSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    AccentPill(
+                        text = "All clear",
+                        color = accent,
+                        icon = Icons.Filled.Star,
+                        verticalPadding = 3.dp,
                     )
                 }
             }
-            AssignmentFace(
-                pending = pending,
-                modifier = Modifier.size(44.dp),
+        }
+    }
+}
+
+@Composable
+private fun ClipboardCheckGlyph(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = size.minDimension * 0.09f
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.14f, h * 0.20f),
+            size = Size(w * 0.72f, h * 0.72f),
+            cornerRadius = CornerRadius(w * 0.14f),
+            style = Stroke(width = stroke),
+        )
+        drawRoundRect(
+            color = AmriGo.SurfaceContainer,
+            topLeft = Offset(w * 0.34f, h * 0.04f),
+            size = Size(w * 0.32f, h * 0.24f),
+            cornerRadius = CornerRadius(w * 0.08f),
+        )
+        drawRoundRect(
+            color = color,
+            topLeft = Offset(w * 0.34f, h * 0.04f),
+            size = Size(w * 0.32f, h * 0.24f),
+            cornerRadius = CornerRadius(w * 0.08f),
+            style = Stroke(width = stroke),
+        )
+        val check = Path().apply {
+            moveTo(w * 0.33f, h * 0.55f)
+            lineTo(w * 0.45f, h * 0.67f)
+            lineTo(w * 0.68f, h * 0.42f)
+        }
+        drawPath(
+            path = check,
+            color = color,
+            style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
+
+@Composable
+private fun ClockGlyph(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val radius = size.minDimension * 0.42f
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val stroke = size.minDimension * 0.09f
+        drawCircle(
+            color = color,
+            radius = radius,
+            center = center,
+            style = Stroke(width = stroke),
+        )
+        drawLine(
+            color = color,
+            start = center,
+            end = Offset(center.x, center.y - radius * 0.55f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+        drawLine(
+            color = color,
+            start = center,
+            end = Offset(center.x + radius * 0.45f, center.y + radius * 0.15f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+@Composable
+private fun AssignmentIllustration(
+    pending: Int,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val unit = size.minDimension
+
+        // Soft backdrop blobs
+        drawCircle(
+            color = accent.copy(alpha = 0.10f),
+            radius = unit * 0.44f,
+            center = Offset(w * 0.58f, h * 0.62f),
+        )
+        drawCircle(
+            color = accent.copy(alpha = 0.08f),
+            radius = unit * 0.28f,
+            center = Offset(w * 0.80f, h * 0.42f),
+        )
+
+        if (pending > 0) {
+            // Accent ticks top-right
+            drawLine(
+                color = accent,
+                start = Offset(w * 0.80f, h * 0.06f),
+                end = Offset(w * 0.86f, h * 0.16f),
+                strokeWidth = unit * 0.035f,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = accent,
+                start = Offset(w * 0.91f, h * 0.14f),
+                end = Offset(w * 0.94f, h * 0.26f),
+                strokeWidth = unit * 0.035f,
+                cap = StrokeCap.Round,
+            )
+            // Clipboard, slightly tilted
+            rotate(degrees = -8f, pivot = Offset(w * 0.48f, h * 0.52f)) {
+                val bodyLeft = w * 0.22f
+                val bodyTop = h * 0.16f
+                val bodyWidth = w * 0.52f
+                val bodyHeight = h * 0.70f
+                val corner = CornerRadius(unit * 0.07f)
+                drawRoundRect(
+                    color = accent.copy(alpha = 0.16f),
+                    topLeft = Offset(bodyLeft, bodyTop),
+                    size = Size(bodyWidth, bodyHeight),
+                    cornerRadius = corner,
+                )
+                drawRoundRect(
+                    color = accent,
+                    topLeft = Offset(bodyLeft, bodyTop),
+                    size = Size(bodyWidth, bodyHeight),
+                    cornerRadius = corner,
+                    style = Stroke(width = unit * 0.035f),
+                )
+                drawRoundRect(
+                    color = accent,
+                    topLeft = Offset(w * 0.38f, h * 0.07f),
+                    size = Size(w * 0.20f, h * 0.17f),
+                    cornerRadius = CornerRadius(unit * 0.05f),
+                )
+                val check = Path().apply {
+                    moveTo(w * 0.33f, h * 0.44f)
+                    lineTo(w * 0.42f, h * 0.53f)
+                    lineTo(w * 0.56f, h * 0.36f)
+                }
+                drawPath(
+                    path = check,
+                    color = accent,
+                    style = Stroke(width = unit * 0.045f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+                drawLine(
+                    color = accent.copy(alpha = 0.55f),
+                    start = Offset(w * 0.34f, h * 0.64f),
+                    end = Offset(w * 0.58f, h * 0.64f),
+                    strokeWidth = unit * 0.04f,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = accent.copy(alpha = 0.55f),
+                    start = Offset(w * 0.34f, h * 0.74f),
+                    end = Offset(w * 0.52f, h * 0.74f),
+                    strokeWidth = unit * 0.04f,
+                    cap = StrokeCap.Round,
+                )
+            }
+            // Clock badge
+            val clockCenter = Offset(w * 0.74f, h * 0.72f)
+            val clockRadius = unit * 0.20f
+            drawCircle(
+                color = AmriGo.SurfaceContainer,
+                radius = clockRadius + unit * 0.045f,
+                center = clockCenter,
+            )
+            drawCircle(
+                color = accent,
+                radius = clockRadius,
+                center = clockCenter,
+            )
+            drawLine(
+                color = AmriGo.OnPrimary,
+                start = clockCenter,
+                end = Offset(clockCenter.x, clockCenter.y - clockRadius * 0.55f),
+                strokeWidth = unit * 0.04f,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = AmriGo.OnPrimary,
+                start = clockCenter,
+                end = Offset(clockCenter.x + clockRadius * 0.42f, clockCenter.y + clockRadius * 0.18f),
+                strokeWidth = unit * 0.04f,
+                cap = StrokeCap.Round,
+            )
+        } else {
+            // Sparkle ticks top-right
+            drawLine(
+                color = accent,
+                start = Offset(w * 0.80f, h * 0.06f),
+                end = Offset(w * 0.86f, h * 0.15f),
+                strokeWidth = unit * 0.035f,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = accent,
+                start = Offset(w * 0.92f, h * 0.16f),
+                end = Offset(w * 0.95f, h * 0.26f),
+                strokeWidth = unit * 0.035f,
+                cap = StrokeCap.Round,
+            )
+            // Check circle
+            val center = Offset(w * 0.52f, h * 0.52f)
+            val radius = unit * 0.36f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(accent, accent.copy(alpha = 0.72f)),
+                    center = Offset(center.x - radius * 0.3f, center.y - radius * 0.35f),
+                    radius = radius * 1.6f,
+                ),
+                radius = radius,
+                center = center,
+            )
+            val check = Path().apply {
+                moveTo(w * 0.37f, h * 0.52f)
+                lineTo(w * 0.48f, h * 0.63f)
+                lineTo(w * 0.68f, h * 0.40f)
+            }
+            drawPath(
+                path = check,
+                color = AmriGo.OnPrimary,
+                style = Stroke(width = unit * 0.07f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+            )
+            drawSparkle(
+                center = Offset(w * 0.20f, h * 0.30f),
+                radius = unit * 0.07f,
+                color = accent,
+            )
+            drawSparkle(
+                center = Offset(w * 0.88f, h * 0.44f),
+                radius = unit * 0.055f,
+                color = accent,
             )
         }
     }
 }
 
-private enum class FaceMood { HAPPY, GENTLE, NEUTRAL, FROWN }
-
-@Composable
-private fun AssignmentFace(
-    pending: Int,
-    modifier: Modifier = Modifier,
+private fun DrawScope.drawSparkle(
+    center: Offset,
+    radius: Float,
+    color: Color,
 ) {
-    val color = when {
-        pending <= 2 -> AmriGo.Primary
-        pending <= 5 -> AmriGo.Warning
-        else -> AmriGo.Danger
+    val inner = radius * 0.32f
+    val path = Path().apply {
+        moveTo(center.x, center.y - radius)
+        lineTo(center.x + inner, center.y - inner)
+        lineTo(center.x + radius, center.y)
+        lineTo(center.x + inner, center.y + inner)
+        lineTo(center.x, center.y + radius)
+        lineTo(center.x - inner, center.y + inner)
+        lineTo(center.x - radius, center.y)
+        lineTo(center.x - inner, center.y - inner)
+        close()
     }
-    val mood = when {
-        pending == 0 -> FaceMood.HAPPY
-        pending <= 2 -> FaceMood.GENTLE
-        pending <= 5 -> FaceMood.NEUTRAL
-        else -> FaceMood.FROWN
-    }
-    Canvas(modifier = modifier) {
-        val stroke = size.minDimension * 0.09f
-        drawCircle(
-            color = color,
-            radius = (size.minDimension - stroke) / 2f,
-            style = Stroke(width = stroke),
-        )
-        val eyeRadius = size.minDimension * 0.055f
-        drawCircle(
-            color = color,
-            radius = eyeRadius,
-            center = Offset(size.width * 0.36f, size.height * 0.38f),
-        )
-        drawCircle(
-            color = color,
-            radius = eyeRadius,
-            center = Offset(size.width * 0.64f, size.height * 0.38f),
-        )
-        when (mood) {
-            FaceMood.HAPPY -> drawArc(
-                color = color,
-                startAngle = 20f,
-                sweepAngle = 140f,
-                useCenter = false,
-                topLeft = Offset(size.width * 0.27f, size.height * 0.28f),
-                size = Size(size.width * 0.46f, size.height * 0.46f),
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
-            )
-
-            FaceMood.GENTLE -> drawArc(
-                color = color,
-                startAngle = 35f,
-                sweepAngle = 110f,
-                useCenter = false,
-                topLeft = Offset(size.width * 0.31f, size.height * 0.36f),
-                size = Size(size.width * 0.38f, size.height * 0.34f),
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
-            )
-
-            FaceMood.NEUTRAL -> drawLine(
-                color = color,
-                start = Offset(size.width * 0.30f, size.height * 0.60f),
-                end = Offset(size.width * 0.70f, size.height * 0.60f),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round,
-            )
-
-            FaceMood.FROWN -> drawArc(
-                color = color,
-                startAngle = 200f,
-                sweepAngle = 140f,
-                useCenter = false,
-                topLeft = Offset(size.width * 0.27f, size.height * 0.52f),
-                size = Size(size.width * 0.46f, size.height * 0.40f),
-                style = Stroke(width = stroke, cap = StrokeCap.Round),
-            )
-        }
-    }
+    drawPath(path = path, color = color)
 }
 
 @Composable
