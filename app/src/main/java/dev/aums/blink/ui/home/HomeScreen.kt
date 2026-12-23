@@ -1439,13 +1439,25 @@ private fun AssignmentUpdateCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text(
-                    text = listOfNotNull(item.courseCode, item.timeLabel)
-                        .filter { it.isNotBlank() }
-                        .joinToString(" · "),
-                    style = AmriGoType.Caption,
-                    color = AmriGo.OnSurfaceVariant,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (item.courseCode.isNotBlank()) {
+                        AccentPill(
+                            text = item.courseCode,
+                            color = AmriGo.Secondary,
+                            verticalPadding = 1.dp,
+                        )
+                    }
+                    if (!item.timeLabel.isNullOrBlank()) {
+                        Text(
+                            text = item.timeLabel,
+                            style = AmriGoType.Caption,
+                            color = AmriGo.OnSurfaceVariant,
+                        )
+                    }
+                }
             }
             Icon(
                 imageVector = Icons.Filled.KeyboardArrowRight,

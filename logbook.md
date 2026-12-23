@@ -284,3 +284,9 @@
 - Changes: `parsePortalDate` now tries `d MMM, yyyy h:mm a` first and falls back to the comma-less pattern; removed temporary diagnostics; added tests `parsePortalDate_parsesCommaSeparatedPortalTimestamp` and `build_handlesRealPortalCommaDatesForPendingAssignments`; bumped to `0.6.10` (`versionCode 36`).
 - Verification: 96 unit tests pass, lint 0 errors, signed release installed on `55006ce6`; Home now shows the 2 pending assignments (`Lab Exercise 2/3`, 26AIE115) in the tile count and Upcoming feed without opening Sites.
 - Next: Commit v0.6.10.
+
+## 2026-12-23 (v0.6.11 course-code tag on assignment cards)
+- Requested: show the course code as a tag on assignment cards in the Home feed.
+- Changes: `AssignmentUpdateCard` now renders the course code as a muted `AccentPill` (AmriGo.Secondary) alongside the relative time label (e.g. `26AIE115` tag + `1 day ago`) instead of plain `code · time` text. Bumped to `0.6.11` (`versionCode 37`).
+- Verification: 96 unit tests pass, lint 0 errors, signed release installed on `55006ce6`; verified pill tags on Upcoming/Submitted cards.
+- Next: Commit v0.6.11.
