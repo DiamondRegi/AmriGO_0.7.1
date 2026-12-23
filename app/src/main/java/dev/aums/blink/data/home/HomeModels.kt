@@ -107,7 +107,6 @@ data class HomeFeed(
 data class HomeUiState(
     val profile: StudentProfile? = null,
     val photo: ByteArray? = null,
-    val greeting: String = "Good morning",
     val attendance: HomeAttendanceSummary? = null,
     val overview: HomeOverview? = null,
     val today: List<HomeFeedItem> = emptyList(),

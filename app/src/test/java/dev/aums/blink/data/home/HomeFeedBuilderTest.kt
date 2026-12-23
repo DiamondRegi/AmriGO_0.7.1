@@ -552,6 +552,27 @@ class HomeFeedBuilderTest {
     }
 
     @Test
+    fun build_overviewUsesSiteCourseCountForCurrentSemester() {
+        val now = date(2026, Calendar.DECEMBER, 21, 12, 0)
+        val report = attendanceReport(
+            listOf(
+                course("26AIE111", held = 40.0, attended = 38.0),
+                course("26MAT201", held = 40.0, attended = 38.0),
+            ),
+        )
+        val feed = HomeFeedBuilder.build(
+            now = now,
+            attendance = report,
+            marks = null,
+            grades = null,
+            assignments = emptyList(),
+            seenAt = emptyMap(),
+            siteCourseCount = 7,
+        )
+        assertEquals(7, feed.overview!!.courseCount)
+    }
+
+    @Test
     fun greetingFor_matchesTimeOfDay() {
         assertEquals("Good morning", HomeFeedBuilder.greetingFor(9))
         assertEquals("Good afternoon", HomeFeedBuilder.greetingFor(14))

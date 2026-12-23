@@ -27,7 +27,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.Calendar
 
 /**
  * Home state holder.
@@ -58,6 +57,7 @@ class HomeViewModel(
 
     private val assignments = MutableStateFlow<List<HomeAssignment>>(emptyList())
     private var isLoadingAssignments = true
+    private var siteCourseCount: Int? = null
 
     private var profile: StudentProfile? = null
     private var photo: ByteArray? = null
@@ -176,8 +176,6 @@ class HomeViewModel(
     private fun recompute() {
         val now = clock()
         val currentProfile = profile
-        val hour = Calendar.getInstance().apply { timeInMillis = now }
-            .get(Calendar.HOUR_OF_DAY)
         val attendanceReport = latestAttendance ?: attendance.report
 
         var feed = HomeFeedBuilder.build(
@@ -187,6 +185,7 @@ class HomeViewModel(
             grades = marks.grades.report,
             assignments = assignments.value,
             seenAt = if (seeded) seenAt else emptyMap(),
+            siteCourseCount = siteCourseCount,
         )
 
         if (seenLoaded && !seeded) {
@@ -206,6 +205,7 @@ class HomeViewModel(
                     grades = marks.grades.report,
                     assignments = assignments.value,
                     seenAt = seenAt,
+                    siteCourseCount = siteCourseCount,
                 )
             }
         }
@@ -223,7 +223,6 @@ class HomeViewModel(
         _state.value = HomeUiState(
             profile = currentProfile,
             photo = photo,
-            greeting = HomeFeedBuilder.greetingFor(hour),
             attendance = feed.attendance,
             overview = feed.overview,
             today = feed.today,
@@ -241,6 +240,7 @@ class HomeViewModel(
         assignmentsJob = viewModelScope.launch {
             try {
                 val cachedTerms = sitesRepository.cachedTerms()
+                updateSiteCourseCount(cachedTerms.firstOrNull())
                 val cachedTerm = cachedTerms.firstOrNull()
                 if (cachedTerm != null) {
                     val cached = enrichSubmittedDates(
@@ -254,6 +254,7 @@ class HomeViewModel(
                     val termsResult = sitesRepository.syncTerms()
                     val terms = (termsResult as? SitesSyncResult.Success)?.value ?: cachedTerms
                     val currentTerm = terms.firstOrNull()
+                    updateSiteCourseCount(currentTerm)
                     if (currentTerm != null) {
                         val fresh = fetchCurrentTermAssignments(currentTerm)
                         val base = if (fresh.isNotEmpty() || currentTerm.sites.isEmpty()) {
@@ -275,6 +276,18 @@ class HomeViewModel(
                 isLoadingAssignments = false
                 recompute()
             }
+        }
+    }
+
+    /**
+     * Courses tile counts the course sites of the newest Sites term, which is
+     * the semester the student is currently studying.
+     */
+    private fun updateSiteCourseCount(term: SiteTerm?) {
+        val count = term?.sites?.count { !it.courseCode.isNullOrBlank() } ?: return
+        if (siteCourseCount != count) {
+            siteCourseCount = count
+            recompute()
         }
     }
 

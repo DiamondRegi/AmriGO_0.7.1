@@ -90,6 +90,7 @@ import dev.aums.blink.ui.components.RelativeTime
 import dev.aums.blink.ui.components.StudentAvatar
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
+import java.util.Calendar
 import java.util.Locale
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
@@ -155,6 +156,9 @@ fun HomeScreen(
         }
     }
     val displayName = state.profile?.name?.takeIf { it.isNotBlank() } ?: "Student"
+    val greeting = HomeFeedBuilder.greetingFor(
+        Calendar.getInstance().apply { timeInMillis = now }.get(Calendar.HOUR_OF_DAY),
+    )
 
     LaunchedEffect(state.today, state.upcoming, state.earlier) {
         val keys = (state.today + state.upcoming + state.earlier)
@@ -218,7 +222,7 @@ fun HomeScreen(
                 ) {
                     item(key = "hero") {
                         HeroBlock(
-                            greeting = state.greeting,
+                            greeting = greeting,
                             name = displayName,
                             rollNumber = state.profile?.rollNumber.orEmpty(),
                             branch = ProgramBranchFormatter.format(
@@ -292,8 +296,8 @@ fun HomeScreen(
                                             is HomeFeedItem.AssignmentUpdate ->
                                                 onOpenAssignment(item.detailUrl)
 
-                                            is HomeFeedItem.MarksSummary -> onOpenMarks
-                                            is HomeFeedItem.GradesSummary -> onOpenGrades
+                                            is HomeFeedItem.MarksSummary -> onOpenMarks()
+                                            is HomeFeedItem.GradesSummary -> onOpenGrades()
                                         }
                                     },
                                 )
@@ -329,8 +333,8 @@ fun HomeScreen(
                                             is HomeFeedItem.AssignmentUpdate ->
                                                 onOpenAssignment(item.detailUrl)
 
-                                            is HomeFeedItem.MarksSummary -> onOpenMarks
-                                            is HomeFeedItem.GradesSummary -> onOpenGrades
+                                            is HomeFeedItem.MarksSummary -> onOpenMarks()
+                                            is HomeFeedItem.GradesSummary -> onOpenGrades()
                                         }
                                     },
                                 )
@@ -559,7 +563,7 @@ private fun OverviewGrid(
                 value = if (overview.courseCount > 0) overview.courseCount.toString() else "—",
                 caption = when {
                     overview.atRiskCount > 0 -> "${overview.atRiskCount} need attention"
-                    overview.courseCount > 0 -> "All above 75%"
+                    overview.courseCount > 0 -> "Current semester"
                     else -> null
                 },
                 onClick = onOpenAttendance,
@@ -592,56 +596,76 @@ private fun OpenAssignmentsTile(
         contentColor = AmriGo.OnSurface,
         border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "Open assignments",
-                style = AmriGoType.Caption,
-                color = AmriGo.OnSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (pending > 0) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
-                    text = pending.toString(),
-                    style = AmriGoType.Wordmark,
-                    color = AmriGo.OnSurface,
-                    maxLines = 1,
-                )
-                Text(
-                    text = "Across course sites",
+                    text = "Open assignments",
                     style = AmriGoType.Caption,
                     color = AmriGo.OnSurfaceVariant,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    SmileyFace(
-                        color = AmriGo.Primary,
-                        modifier = Modifier.size(26.dp),
+                if (pending > 0) {
+                    Text(
+                        text = pending.toString(),
+                        style = AmriGoType.Wordmark,
+                        color = AmriGo.OnSurface,
+                        maxLines = 1,
                     )
+                    Text(
+                        text = if (pending == 1) "1 task to finish" else "$pending tasks to finish",
+                        style = AmriGoType.Caption,
+                        color = AmriGo.OnSurfaceVariant,
+                        maxLines = 1,
+                    )
+                } else {
                     Text(
                         text = "All caught up",
                         style = AmriGoType.Wordmark,
                         color = AmriGo.Primary,
                         maxLines = 1,
                     )
+                    Text(
+                        text = "Nothing pending",
+                        style = AmriGoType.Caption,
+                        color = AmriGo.OnSurfaceVariant,
+                        maxLines = 1,
+                    )
                 }
             }
+            AssignmentFace(
+                pending = pending,
+                modifier = Modifier.size(44.dp),
+            )
         }
     }
 }
 
+private enum class FaceMood { HAPPY, GENTLE, NEUTRAL, FROWN }
+
 @Composable
-private fun SmileyFace(
-    color: Color,
+private fun AssignmentFace(
+    pending: Int,
     modifier: Modifier = Modifier,
 ) {
+    val color = when {
+        pending <= 2 -> AmriGo.Primary
+        pending <= 5 -> AmriGo.Warning
+        else -> AmriGo.Danger
+    }
+    val mood = when {
+        pending == 0 -> FaceMood.HAPPY
+        pending <= 2 -> FaceMood.GENTLE
+        pending <= 5 -> FaceMood.NEUTRAL
+        else -> FaceMood.FROWN
+    }
     Canvas(modifier = modifier) {
         val stroke = size.minDimension * 0.09f
         drawCircle(
@@ -660,15 +684,45 @@ private fun SmileyFace(
             radius = eyeRadius,
             center = Offset(size.width * 0.64f, size.height * 0.38f),
         )
-        drawArc(
-            color = color,
-            startAngle = 20f,
-            sweepAngle = 140f,
-            useCenter = false,
-            topLeft = Offset(size.width * 0.27f, size.height * 0.28f),
-            size = Size(size.width * 0.46f, size.height * 0.46f),
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
-        )
+        when (mood) {
+            FaceMood.HAPPY -> drawArc(
+                color = color,
+                startAngle = 20f,
+                sweepAngle = 140f,
+                useCenter = false,
+                topLeft = Offset(size.width * 0.27f, size.height * 0.28f),
+                size = Size(size.width * 0.46f, size.height * 0.46f),
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+
+            FaceMood.GENTLE -> drawArc(
+                color = color,
+                startAngle = 35f,
+                sweepAngle = 110f,
+                useCenter = false,
+                topLeft = Offset(size.width * 0.31f, size.height * 0.36f),
+                size = Size(size.width * 0.38f, size.height * 0.34f),
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+
+            FaceMood.NEUTRAL -> drawLine(
+                color = color,
+                start = Offset(size.width * 0.30f, size.height * 0.60f),
+                end = Offset(size.width * 0.70f, size.height * 0.60f),
+                strokeWidth = stroke,
+                cap = StrokeCap.Round,
+            )
+
+            FaceMood.FROWN -> drawArc(
+                color = color,
+                startAngle = 200f,
+                sweepAngle = 140f,
+                useCenter = false,
+                topLeft = Offset(size.width * 0.27f, size.height * 0.52f),
+                size = Size(size.width * 0.46f, size.height * 0.40f),
+                style = Stroke(width = stroke, cap = StrokeCap.Round),
+            )
+        }
     }
 }
 

@@ -105,6 +105,7 @@ object HomeFeedBuilder {
         grades: GradesReport?,
         assignments: List<HomeAssignment>,
         seenAt: Map<String, Long>,
+        siteCourseCount: Int? = null,
     ): HomeFeed {
         val items = mutableListOf<HomeFeedItem>()
         val assignmentFeed = assignmentItems(now, assignments, seenAt)
@@ -139,6 +140,7 @@ object HomeFeedBuilder {
                 summary = summary,
                 grades = grades,
                 assignments = assignments,
+                siteCourseCount = siteCourseCount,
             ),
         )
     }
@@ -149,8 +151,11 @@ object HomeFeedBuilder {
         summary: HomeAttendanceSummary?,
         grades: GradesReport?,
         assignments: List<HomeAssignment>,
+        siteCourseCount: Int?,
     ): HomeOverview? {
-        if (attendance == null && grades == null && assignments.isEmpty()) return null
+        if (attendance == null && grades == null && assignments.isEmpty() && siteCourseCount == null) {
+            return null
+        }
         val courses = attendance?.courses.orEmpty()
         val pending = assignments.count { home ->
             val assignment = home.assignment
@@ -161,7 +166,7 @@ object HomeFeedBuilder {
             dueAt != null && dueAt >= now
         }
         return HomeOverview(
-            courseCount = courses.size,
+            courseCount = siteCourseCount ?: courses.size,
             atRiskCount = summary?.let { it.lowCourses.size + it.closeCourses.size } ?: 0,
             pendingAssignments = pending,
         )
