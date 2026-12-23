@@ -277,3 +277,10 @@
 - Changes: zero branch of `OpenAssignmentsTile` now renders the headline (Space Grotesk 21sp) + subtitle, and the footer shows only the `All clear` pill with a circled-check icon; zero branch of `AssignmentIllustration` draws the tilted clipboard + check + sparkles (same artwork as pending, minus clock badge) in `AmriGo.Primary`; removed the unused `Star`/`CheckCircle` footer row. Pending layout unchanged. Bumped to `0.6.9` (`versionCode 35`).
 - Verification: 94 unit tests pass, lint 0 errors, signed release built and installed on `55006ce6`; zero state verified on device.
 - Next: Commit v0.6.9.
+
+## 2026-12-23 (v0.6.10 fix pending assignments missing from Home)
+- Reported: pending assignments did not show on Home unless the Sites → Assignments section was opened.
+- Cause: the real AUMS portal renders assignment timestamps as `4 Jan, 2027 10:10 AM` (comma after the month), but `HomeFeedBuilder.parsePortalDate` only accepted `d MMM yyyy h:mm a`. Every real `dueDate`/`openDate`/`submittedDate` parsed to null, so pending items were skipped in both the feed and the overview count. (Diagnostics confirmed the Home fetch itself was working — 13 assignments, 2 pending fetched from the portal.)
+- Changes: `parsePortalDate` now tries `d MMM, yyyy h:mm a` first and falls back to the comma-less pattern; removed temporary diagnostics; added tests `parsePortalDate_parsesCommaSeparatedPortalTimestamp` and `build_handlesRealPortalCommaDatesForPendingAssignments`; bumped to `0.6.10` (`versionCode 36`).
+- Verification: 96 unit tests pass, lint 0 errors, signed release installed on `55006ce6`; Home now shows the 2 pending assignments (`Lab Exercise 2/3`, 26AIE115) in the tile count and Upcoming feed without opening Sites.
+- Next: Commit v0.6.10.

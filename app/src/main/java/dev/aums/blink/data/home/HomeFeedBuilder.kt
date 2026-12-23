@@ -20,7 +20,8 @@ import kotlin.math.floor
  */
 object HomeFeedBuilder {
 
-    private const val PATTERN_PORTAL_DATE = "d MMM yyyy h:mm a"
+    private const val PATTERN_PORTAL_DATE = "d MMM, yyyy h:mm a"
+    private const val PATTERN_PORTAL_DATE_NO_COMMA = "d MMM yyyy h:mm a"
     private const val PATTERN_TIME = "h:mm a"
     private const val PATTERN_DAY = "d MMM"
 
@@ -30,14 +31,23 @@ object HomeFeedBuilder {
     private const val MAX_ASSIGNMENTS = 5
     private const val MAX_UPCOMING = 4
 
+    /**
+     * Parses portal timestamps. AUMS renders dates as `4 Jan, 2027 10:10 AM`
+     * (comma after the month); the comma-less form is accepted too for older
+     * cached strings and fixtures.
+     */
     fun parsePortalDate(raw: String): Long? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
-        return runCatching {
-            SimpleDateFormat(PATTERN_PORTAL_DATE, Locale.US).apply {
-                isLenient = false
-            }.parse(trimmed)?.time
-        }.getOrNull()
+        for (pattern in listOf(PATTERN_PORTAL_DATE, PATTERN_PORTAL_DATE_NO_COMMA)) {
+            val parsed = runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply {
+                    isLenient = false
+                }.parse(trimmed)?.time
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
+        return null
     }
 
     fun greetingFor(hourOfDay: Int): String = when (hourOfDay) {

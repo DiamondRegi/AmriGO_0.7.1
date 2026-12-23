@@ -93,6 +93,18 @@ class HomeFeedBuilderTest {
     }
 
     @Test
+    fun parsePortalDate_parsesCommaSeparatedPortalTimestamp() {
+        val parsed = HomeFeedBuilder.parsePortalDate("4 Jan, 2027 10:10 AM")
+        assertNotNull(parsed)
+        val cal = Calendar.getInstance().apply { timeInMillis = parsed!! }
+        assertEquals(2027, cal.get(Calendar.YEAR))
+        assertEquals(Calendar.JANUARY, cal.get(Calendar.MONTH))
+        assertEquals(4, cal.get(Calendar.DAY_OF_MONTH))
+        assertEquals(10, cal.get(Calendar.HOUR_OF_DAY))
+        assertEquals(10, cal.get(Calendar.MINUTE))
+    }
+
+    @Test
     fun parsePortalDate_rejectsGarbage() {
         assertNull(HomeFeedBuilder.parsePortalDate(""))
         assertNull(HomeFeedBuilder.parsePortalDate("not a date"))
@@ -549,6 +561,47 @@ class HomeFeedBuilderTest {
             feed.today.filterIsInstance<HomeFeedItem.AssignmentUpdate>().map { it.title },
         )
         assertEquals(listOf("Lab Record"), feed.upcoming.map { it.title })
+    }
+
+    @Test
+    fun build_handlesRealPortalCommaDatesForPendingAssignments() {
+        val now = date(2026, Calendar.DECEMBER, 23, 10, 30)
+        val assignments = listOf(
+            home(
+                "26AIE115",
+                assignment(
+                    title = "Lab Exercise 3 - CSS Basics",
+                    status = "Not Started",
+                    open = "23 Dec, 2026 10:10 AM",
+                    due = "4 Jan, 2027 10:10 AM",
+                ),
+            ),
+            home(
+                "26AIE111",
+                assignment(
+                    title = "Lab 3.0",
+                    status = "Submitted 22 Dec, 2026 11:46 AM",
+                    open = "22 Dec, 2026 8:50 AM",
+                    due = "22 Dec, 2026 11:50 AM",
+                ),
+                submittedAt = date(2026, Calendar.DECEMBER, 22, 11, 46),
+            ),
+        )
+        val feed = HomeFeedBuilder.build(
+            now = now,
+            attendance = null,
+            marks = null,
+            grades = null,
+            assignments = assignments,
+            seenAt = emptyMap(),
+        )
+        assertEquals(1, feed.overview!!.pendingAssignments)
+        assertEquals(listOf("Lab Exercise 3 - CSS Basics"), feed.upcoming.map { it.title })
+        val submitted = (feed.today + feed.earlier)
+            .filterIsInstance<HomeFeedItem.AssignmentUpdate>()
+            .single { it.status == HomeAssignmentStatus.SUBMITTED }
+        assertEquals("Lab 3.0", submitted.title)
+        assertEquals("22 hrs ago", submitted.timeLabel)
     }
 
     @Test
