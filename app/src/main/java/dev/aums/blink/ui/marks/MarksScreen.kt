@@ -86,6 +86,8 @@ import dev.aums.blink.data.marks.MarksSemesterOption
 import dev.aums.blink.data.marks.MarksUiState
 import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
 import dev.aums.blink.ui.components.SkeletonBlock
+import dev.aums.blink.ui.LocalBlinkTabActive
+import dev.aums.blink.ui.LocalBlinkTabBarBottomInset
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
 import java.text.SimpleDateFormat
@@ -512,6 +514,7 @@ private fun MarksLoadingSkeleton(hasSemesterBar: Boolean) {
 
 @Composable
 private fun ScrollableStateContainer(content: @Composable () -> Unit) {
+    val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val viewportHeight = maxHeight
         Column(
@@ -519,7 +522,12 @@ private fun ScrollableStateContainer(content: @Composable () -> Unit) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = viewportHeight)
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(
+                    start = 24.dp,
+                    end = 24.dp,
+                    top = 28.dp,
+                    bottom = 28.dp + tabBarBottomInset,
+                ),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -539,6 +547,7 @@ private fun GradesScaffold(
     hasSemesterBar: Boolean,
     onRefresh: () -> Unit,
 ) {
+    val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
     val entries = report.entries
     val isEmpty = entries.isEmpty()
     val updated = formatUpdated(report.fetchedAt)
@@ -553,7 +562,7 @@ private fun GradesScaffold(
             start = 24.dp,
             end = 24.dp,
             top = topPadding,
-            bottom = 32.dp,
+            bottom = 32.dp + tabBarBottomInset,
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -964,8 +973,10 @@ private fun ReportScaffold(
 
     val openCourse = detailIndex.takeIf { index -> index in courses.indices }
     val openExam = compareIndex.takeIf { index -> index in components.indices }
+    val isActive = LocalBlinkTabActive.current
+    val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
 
-    BackHandler(enabled = openCourse != null || openExam != null) {
+    BackHandler(enabled = isActive && (openCourse != null || openExam != null)) {
         detailIndex = -1
         compareIndex = -1
     }
@@ -992,7 +1003,7 @@ private fun ReportScaffold(
             start = 24.dp,
             end = 24.dp,
             top = topPadding,
-            bottom = 32.dp,
+            bottom = 32.dp + tabBarBottomInset,
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {

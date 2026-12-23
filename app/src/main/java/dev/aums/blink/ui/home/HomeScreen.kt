@@ -97,6 +97,7 @@ import dev.aums.blink.data.home.HomeUiState
 import dev.aums.blink.data.profile.ProgramBranchFormatter
 import dev.aums.blink.data.update.UpdateUiState
 import dev.aums.blink.data.update.formatApkSize
+import dev.aums.blink.ui.LocalBlinkTabBarBottomInset
 import dev.aums.blink.ui.components.AmriGoLoadingIndicator
 import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
 import dev.aums.blink.ui.components.RelativeTime
@@ -134,6 +135,7 @@ fun HomeScreen(
     onInstallUpdate: () -> Unit,
 ) {
     val listState = rememberLazyListState()
+    val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
     var rootOrigin by remember { mutableStateOf(Offset.Zero) }
     var heroAvatarCenter by remember { mutableStateOf<Offset?>(null) }
     var headerAvatarCenter by remember { mutableStateOf<Offset?>(null) }
@@ -233,7 +235,7 @@ fun HomeScreen(
                         start = 16.dp,
                         end = 16.dp,
                         top = 16.dp,
-                        bottom = 28.dp,
+                        bottom = 28.dp + tabBarBottomInset,
                     ),
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {

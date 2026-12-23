@@ -90,6 +90,8 @@ import dev.aums.blink.data.sites.SiteTermSelection
 import dev.aums.blink.data.sites.SitesError
 import dev.aums.blink.data.sites.SitesUiState
 import dev.aums.blink.data.sites.sitesErrorMessage
+import dev.aums.blink.ui.LocalBlinkTabActive
+import dev.aums.blink.ui.LocalBlinkTabBarBottomInset
 import dev.aums.blink.ui.components.AmriGoLoadingIndicator
 import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
 import dev.aums.blink.ui.components.FileTypeIcon
@@ -231,7 +233,10 @@ fun SitesScreen(
         actions.onFileOpenHandled(request.id, opened)
     }
 
-    BackHandler(enabled = state.selectedSite != null || state.selectedAssignmentUrl != null) {
+    val isActive = LocalBlinkTabActive.current
+    BackHandler(
+        enabled = isActive && (state.selectedSite != null || state.selectedAssignmentUrl != null),
+    ) {
         when {
             state.selectedAssignmentUrl != null -> {
                 if (!state.isSubmitting) actions.closeAssignment()
@@ -285,6 +290,7 @@ private fun SitesListPane(
     actions: SitesActions,
     currentSemesterLabel: String?,
 ) {
+    val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
     val selectedTermTitle = SiteTermSelection.resolve(state.terms, state.selectedTermTitle)
     val selectedTerm = state.terms.firstOrNull { term -> term.title == selectedTermTitle }
     val chipLabels = SiteTermSelection.chipLabels(state.terms, currentSemesterLabel)
@@ -296,7 +302,12 @@ private fun SitesListPane(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(
+                start = 24.dp,
+                end = 24.dp,
+                top = 16.dp,
+                bottom = 32.dp + tabBarBottomInset,
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "header") {
@@ -544,6 +555,7 @@ private fun SiteDetailPane(
 ) {
     val site = state.selectedSite ?: return
     val tools = state.siteTools
+    val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
     val listState = rememberLazyListState()
     val section = state.section
 
@@ -569,7 +581,12 @@ private fun SiteDetailPane(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(
+                start = 24.dp,
+                end = 24.dp,
+                top = 12.dp,
+                bottom = 32.dp + tabBarBottomInset,
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "site-header") {
@@ -1137,6 +1154,7 @@ private fun AssignmentDetailPane(
     val summary = state.assignments?.firstOrNull { assignment ->
         assignment.detailUrl == state.selectedAssignmentUrl
     }
+    val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
     val listState = rememberLazyListState()
     var showSubmitDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -1190,7 +1208,12 @@ private fun AssignmentDetailPane(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 36.dp),
+            contentPadding = PaddingValues(
+                start = 24.dp,
+                end = 24.dp,
+                top = 12.dp,
+                bottom = 36.dp + tabBarBottomInset,
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(key = "assignment-header") {

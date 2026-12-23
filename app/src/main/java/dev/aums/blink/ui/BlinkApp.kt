@@ -5,17 +5,21 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,22 +32,30 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -56,6 +68,7 @@ import dev.aums.blink.data.profile.StudentProfile
 import dev.aums.blink.ui.components.StudentAvatar
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
+import kotlinx.coroutines.flow.collect
 
 /** Small custom book icon for Sites; material-icons-core has no book glyph. */
 private val SitesBookIcon: ImageVector by lazy {
@@ -103,9 +116,9 @@ enum class BlinkTab(
 }
 
 /**
- * Signed-in shell: floating name-pill bottom navigation, profile menu sheet,
- * and the destination screens. Settings opens as a full-screen detail route
- * from the profile menu with its own back arrow.
+ * Signed-in shell: swipeable tab pager behind a floating pill tab bar that
+ * shrinks while content scrolls, plus the profile menu sheet. Settings opens
+ * as a full-screen detail route from the profile menu with its own back arrow.
  */
 @Composable
 fun BlinkApp(
@@ -146,43 +159,136 @@ fun BlinkApp(
             )
         }
     } else {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = AmriGo.Surface,
-            contentColor = AmriGo.OnSurface,
-            topBar = {
-                if (selectedTab != BlinkTab.Home) {
-                    AmriGoTopBar(
-                        name = displayName,
-                        photo = photo,
-                        onOpenProfile = { showProfileSheet = true },
-                    )
-                }
-            },
-            bottomBar = {
-                NamePillBar(
-                    selected = selectedTab,
-                    onSelect = { tab -> selectedTab = tab },
-                )
-            },
-        ) { innerPadding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-            ) {
-                when (selectedTab) {
-                    BlinkTab.Home -> homeContent(
-                        { showProfileSheet = true },
-                        { showSettings = true },
-                        { tab -> selectedTab = tab },
-                    )
+        val pagerState = rememberPagerState(
+            initialPage = selectedTab.ordinal,
+            pageCount = { BlinkTab.entries.size },
+        )
+        var pendingProgrammaticPage by remember { mutableStateOf<Int?>(null) }
 
-                    BlinkTab.Attendance -> attendanceContent()
-                    BlinkTab.Marks -> marksContent()
-                    BlinkTab.Sites -> sitesContent()
+        val density = LocalDensity.current
+        val shrinkThresholdPx = remember(density) { with(density) { 24.dp.toPx() } }
+        val shrinkState = remember(shrinkThresholdPx) {
+            TabBarShrinkState(shrinkThresholdPx)
+        }
+        val compactState = remember { mutableStateOf(false) }
+        val nestedScrollConnection = remember(shrinkThresholdPx) {
+            object : NestedScrollConnection {
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    if (consumed.y != 0f) {
+                        compactState.value = shrinkState.onVerticalScroll(consumed.y)
+                    }
+                    return Offset.Zero
                 }
             }
+        }
+        val navBarBottom = WindowInsets.navigationBars
+            .asPaddingValues()
+            .calculateBottomPadding()
+        val tabBarBottomInset = navBarBottom + BlinkTabBarBottomClearance
+        val compact = compactState.value
+
+        // Tab clicks/deep links drive the pager; stopped swipes reconcile back.
+        LaunchedEffect(selectedTab) {
+            shrinkState.reset()
+            compactState.value = false
+            val target = selectedTab.ordinal
+            if (pagerState.isScrollInProgress) return@LaunchedEffect
+            if (pagerState.currentPage == target &&
+                pagerState.currentPageOffsetFraction == 0f
+            ) {
+                return@LaunchedEffect
+            }
+            pendingProgrammaticPage = target
+            try {
+                pagerState.animateScrollToPage(target)
+            } finally {
+                pendingProgrammaticPage = null
+            }
+        }
+        LaunchedEffect(pagerState) {
+            snapshotFlow { pagerState.currentPage }.collect { page ->
+                if (pendingProgrammaticPage == null) {
+                    val tab = BlinkTab.entries.getOrNull(page) ?: return@collect
+                    if (selectedTab != tab) selectedTab = tab
+                }
+            }
+        }
+        LaunchedEffect(pagerState) {
+            snapshotFlow { pagerState.isScrollInProgress }.collect { scrolling ->
+                if (!scrolling && pendingProgrammaticPage == null) {
+                    val tab = BlinkTab.entries.getOrNull(pagerState.currentPage)
+                        ?: return@collect
+                    if (selectedTab != tab) selectedTab = tab
+                }
+            }
+        }
+
+        Box(modifier = Modifier.fillMaxSize()) {
+            CompositionLocalProvider(
+                LocalBlinkTabBarBottomInset provides tabBarBottomInset,
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .nestedScroll(nestedScrollConnection),
+                ) { page ->
+                    val tab = BlinkTab.entries[page]
+                    CompositionLocalProvider(
+                        LocalBlinkTabActive provides (selectedTab == tab),
+                    ) {
+                        when (tab) {
+                            BlinkTab.Home -> Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(AmriGo.Surface)
+                                    .statusBarsPadding(),
+                            ) {
+                                homeContent(
+                                    { showProfileSheet = true },
+                                    { showSettings = true },
+                                    { selected -> selectedTab = selected },
+                                )
+                            }
+
+                            else -> Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(AmriGo.Surface),
+                            ) {
+                                AmriGoTopBar(
+                                    name = displayName,
+                                    photo = photo,
+                                    onOpenProfile = { showProfileSheet = true },
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .weight(1f),
+                                ) {
+                                    when (tab) {
+                                        BlinkTab.Attendance -> attendanceContent()
+                                        BlinkTab.Marks -> marksContent()
+                                        BlinkTab.Sites -> sitesContent()
+                                        BlinkTab.Home -> Unit
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            BlinkTabBar(
+                selected = selectedTab,
+                compact = compact,
+                onSelect = { tab -> selectedTab = tab },
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 
@@ -245,76 +351,6 @@ private fun AmriGoTopBar(
                 .semantics { contentDescription = "Open profile menu" },
         ) {
             StudentAvatar(photo = photo, name = name, size = 36.dp)
-        }
-    }
-}
-
-@Composable
-private fun NamePillBar(
-    selected: BlinkTab,
-    onSelect: (BlinkTab) -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp),
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(50),
-            color = AmriGo.SurfaceContainer,
-            contentColor = AmriGo.OnSurface,
-            border = BorderStroke(1.dp, AmriGo.Outline),
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                BlinkTab.entries.forEach { tab ->
-                    val isSelected = tab == selected
-                    Surface(
-                        onClick = { onSelect(tab) },
-                        modifier = Modifier.animateContentSize(),
-                        shape = RoundedCornerShape(50),
-                        color = if (isSelected) {
-                            AmriGo.Primary.copy(alpha = 0.15f)
-                        } else {
-                            Color.Transparent
-                        },
-                        contentColor = if (isSelected) AmriGo.Primary else AmriGo.OnSurfaceVariant,
-                        border = if (isSelected) {
-                            BorderStroke(1.dp, AmriGo.Primary.copy(alpha = 0.30f))
-                        } else {
-                            null
-                        },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = if (isSelected) null else tab.label,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            if (isSelected) {
-                                Text(
-                                    text = tab.label,
-                                    style = AmriGoType.Chip,
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }

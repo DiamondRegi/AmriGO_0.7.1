@@ -64,6 +64,7 @@ import dev.aums.blink.data.attendance.AttendanceReport
 import dev.aums.blink.data.attendance.AttendanceSemesterOption
 import dev.aums.blink.data.attendance.AttendanceUiState
 import dev.aums.blink.data.attendance.weightedOverallPercentage
+import dev.aums.blink.ui.LocalBlinkTabBarBottomInset
 import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
 import dev.aums.blink.ui.components.RelativeTime
 import dev.aums.blink.ui.components.SkeletonBlock
@@ -291,6 +292,7 @@ private fun LoadingState(hasSemesterBar: Boolean) {
  */
 @Composable
 private fun ScrollableStateContainer(content: @Composable () -> Unit) {
+    val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val viewportHeight = maxHeight
         Column(
@@ -298,7 +300,12 @@ private fun ScrollableStateContainer(content: @Composable () -> Unit) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .heightIn(min = viewportHeight)
-                .padding(horizontal = 24.dp, vertical = 28.dp),
+                .padding(
+                    start = 24.dp,
+                    end = 24.dp,
+                    top = 28.dp,
+                    bottom = 28.dp + tabBarBottomInset,
+                ),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -314,6 +321,7 @@ private fun ReportContent(
     hasSemesterBar: Boolean,
     onRefresh: () -> Unit,
 ) {
+    val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
     val topPadding = if (hasSemesterBar) 12.dp else 24.dp
     val overall = report.overallPercentage ?: weightedOverallPercentage(report.courses)
     val scoredCourses = report.courses.filter { course ->
@@ -342,7 +350,7 @@ private fun ReportContent(
             start = 24.dp,
             end = 24.dp,
             top = topPadding,
-            bottom = 32.dp,
+            bottom = 32.dp + tabBarBottomInset,
         ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
