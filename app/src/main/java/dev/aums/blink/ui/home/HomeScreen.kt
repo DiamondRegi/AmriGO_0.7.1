@@ -1447,12 +1447,13 @@ private fun AccentPill(
     color: Color,
     icon: ImageVector? = null,
     verticalPadding: androidx.compose.ui.unit.Dp = 2.dp,
+    strong: Boolean = false,
 ) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = color.copy(alpha = 0.15f),
+        color = color.copy(alpha = if (strong) 0.22f else 0.15f),
         contentColor = color,
-        border = BorderStroke(1.dp, color.copy(alpha = 0.30f)),
+        border = BorderStroke(1.dp, color.copy(alpha = if (strong) 0.50f else 0.30f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = verticalPadding),
@@ -1515,6 +1516,7 @@ private fun AssignmentUpdateCard(
     item: HomeFeedItem.AssignmentUpdate,
     onClick: () -> Unit,
 ) {
+    val active = item.status != HomeAssignmentStatus.SUBMITTED
     val accent = when (item.status) {
         HomeAssignmentStatus.SUBMITTED -> AmriGo.Primary
         HomeAssignmentStatus.DRAFT -> AmriGo.Warning
@@ -1525,13 +1527,35 @@ private fun AssignmentUpdateCard(
         HomeAssignmentStatus.DRAFT -> Icons.Filled.Create
         HomeAssignmentStatus.PENDING -> Icons.Filled.DateRange
     }
-    HomeCard(onClick = onClick) {
+    val iconTint = if (active) accent else AmriGo.Muted
+    val statusColor = if (active) accent else AmriGo.Muted
+    val cardColor = if (active) {
+        androidx.compose.ui.graphics.lerp(AmriGo.SurfaceContainer, accent, 0.07f)
+    } else {
+        AmriGo.Surface
+    }
+    val cardBorder = if (active) {
+        BorderStroke(1.5.dp, accent.copy(alpha = 0.55f))
+    } else {
+        BorderStroke(1.dp, AmriGo.OutlineSubtle)
+    }
+    HomeCard(
+        onClick = onClick,
+        color = cardColor,
+        border = cardBorder,
+        contentPadding = if (active) 16.dp else 14.dp,
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            IconTile(icon = icon, tint = accent)
+            IconTile(
+                icon = icon,
+                tint = iconTint,
+                containerColor = if (active) accent.copy(alpha = 0.14f) else AmriGo.SurfaceContainer,
+                borderColor = if (active) accent.copy(alpha = 0.50f) else AmriGo.OutlineSubtle,
+            )
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1542,9 +1566,17 @@ private fun AssignmentUpdateCard(
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (item.courseCode.isNotBlank()) {
-                        AccentPill(text = item.courseCode, color = AmriGo.Secondary)
+                        AccentPill(
+                            text = item.courseCode,
+                            color = if (active) AmriGo.Secondary else AmriGo.Muted,
+                            strong = active,
+                        )
                     }
-                    AccentPill(text = item.statusLabel, color = accent)
+                    AccentPill(
+                        text = item.statusLabel,
+                        color = statusColor,
+                        strong = active,
+                    )
                     if (item.isNew) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1553,12 +1585,15 @@ private fun AssignmentUpdateCard(
                             Box(
                                 modifier = Modifier
                                     .size(8.dp)
-                                    .background(AmriGo.Primary, CircleShape),
+                                    .background(
+                                        if (active) AmriGo.Primary else AmriGo.Muted,
+                                        CircleShape,
+                                    ),
                             )
                             Text(
                                 text = "NEW",
                                 style = AmriGoType.Eyebrow,
-                                color = AmriGo.Primary,
+                                color = if (active) AmriGo.Primary else AmriGo.Muted,
                             )
                         }
                     }
@@ -1566,7 +1601,7 @@ private fun AssignmentUpdateCard(
                 Text(
                     text = item.title,
                     style = AmriGoType.Title,
-                    color = AmriGo.OnSurface,
+                    color = if (active) AmriGo.OnSurface else AmriGo.OnSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1574,14 +1609,14 @@ private fun AssignmentUpdateCard(
                     Text(
                         text = item.timeLabel,
                         style = AmriGoType.Caption,
-                        color = AmriGo.OnSurfaceVariant,
+                        color = if (active) AmriGo.OnSurfaceVariant else AmriGo.Muted,
                     )
                 }
             }
             Icon(
                 imageVector = Icons.Filled.KeyboardArrowRight,
                 contentDescription = null,
-                tint = AmriGo.OnSurfaceVariant,
+                tint = if (active) AmriGo.OnSurfaceVariant else AmriGo.Muted,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -1667,17 +1702,20 @@ private fun PublishedSummaryCard(
 @Composable
 private fun HomeCard(
     onClick: () -> Unit,
+    color: Color = AmriGo.SurfaceContainer,
+    border: BorderStroke = BorderStroke(1.dp, AmriGo.Outline),
+    contentPadding: androidx.compose.ui.unit.Dp = 16.dp,
     content: @Composable () -> Unit,
 ) {
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = CardShape,
-        color = AmriGo.SurfaceContainer,
+        color = color,
         contentColor = AmriGo.OnSurface,
-        border = BorderStroke(1.dp, AmriGo.Outline),
+        border = border,
     ) {
-        Box(modifier = Modifier.padding(16.dp)) {
+        Box(modifier = Modifier.padding(contentPadding)) {
             content()
         }
     }
@@ -1687,12 +1725,14 @@ private fun HomeCard(
 private fun IconTile(
     icon: ImageVector,
     tint: Color = AmriGo.Primary,
+    containerColor: Color = AmriGo.Surface,
+    borderColor: Color = AmriGo.OutlineSubtle,
 ) {
     Box(
         modifier = Modifier
             .size(40.dp)
-            .background(color = AmriGo.Surface, shape = ControlShape)
-            .border(width = 1.dp, color = AmriGo.OutlineSubtle, shape = ControlShape),
+            .background(color = containerColor, shape = ControlShape)
+            .border(width = 1.dp, color = borderColor, shape = ControlShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
