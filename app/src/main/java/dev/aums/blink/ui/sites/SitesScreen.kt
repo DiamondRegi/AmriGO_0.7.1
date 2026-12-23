@@ -253,16 +253,18 @@ fun SitesScreen(
         actions.onFileOpenHandled(request.id, opened)
     }
 
-    BackHandler(enabled = state.selectedSite != null) {
+    BackHandler(enabled = state.selectedSite != null || state.selectedAssignmentUrl != null) {
         when {
             state.selectedAssignmentUrl != null -> {
                 if (!state.isSubmitting) actions.closeAssignment()
             }
 
-            state.section == SiteSection.RESOURCES && state.resourcePath.isNotEmpty() ->
+            state.selectedSite != null &&
+                state.section == SiteSection.RESOURCES &&
+                state.resourcePath.isNotEmpty() ->
                 actions.navigateResourceUp()
 
-            else -> if (!state.isSubmitting) actions.closeSite()
+            state.selectedSite != null -> if (!state.isSubmitting) actions.closeSite()
         }
     }
 
@@ -279,13 +281,13 @@ fun SitesScreen(
                 .weight(1f),
         ) {
             when {
-                state.selectedSite == null -> SitesListPane(state, actions)
                 state.selectedAssignmentUrl != null -> AssignmentDetailPane(
                     state = state,
                     actions = actions,
                     onPickFile = { filePicker.launch(arrayOf("*/*")) },
                 )
 
+                state.selectedSite == null -> SitesListPane(state, actions)
                 else -> SiteDetailPane(state, actions)
             }
         }

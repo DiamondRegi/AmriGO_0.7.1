@@ -25,6 +25,21 @@ object SitesEndpoints {
      * so a bare tool URL can return a detail page. doView_student resets the
      * Assignments tool to its list view before loading.
      */
+    /**
+     * Extracts the course site id from a portal URL such as
+     * `https://aumsam.amrita.edu/portal/site/65835/tool/...` so Home feed
+     * assignment taps can open the right course context.
+     */
+    fun siteIdFromUrl(url: String): String? {
+        val parsed = url.toHttpUrlOrNull()
+            ?: "${PortalEndpoints.BASE_URL}/".toHttpUrl().resolve(url)
+            ?: return null
+        val segments = parsed.encodedPathSegments
+        val siteIndex = segments.indexOf("site")
+        if (siteIndex < 0) return null
+        return segments.getOrNull(siteIndex + 1)?.takeIf { it.isNotBlank() }
+    }
+
     fun assignmentListUrl(toolUrl: String): String? =
         toolUrl.toHttpUrlOrNull()
             ?.newBuilder()

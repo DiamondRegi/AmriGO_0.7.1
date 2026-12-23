@@ -108,6 +108,7 @@ class SitesViewModel(
     private var siteJob: Job? = null
     private var resourcesJob: Job? = null
     private var assignmentsJob: Job? = null
+    private var assignmentSiteJob: Job? = null
     private var detailJob: Job? = null
     private var submitJob: Job? = null
     private var fileJob: Job? = null
@@ -198,7 +199,6 @@ class SitesViewModel(
 
         cancelSiteJobs()
         folderStack.clear()
-        val rootUrl = SitesEndpoints.resourceGroupUrl(site.id).toString()
         _state.update { current ->
             SitesUiState(
                 terms = current.terms,
@@ -209,7 +209,7 @@ class SitesViewModel(
                 isLoadingTools = true,
                 section = SiteSection.ASSIGNMENTS,
                 resourcePath = "",
-                resourceUrl = rootUrl,
+                resourceUrl = SitesEndpoints.resourceGroupUrl(site.id).toString(),
             )
         }
         // Opening a course starts on Assignments; Resources loads on demand
@@ -602,27 +602,109 @@ class SitesViewModel(
 
     // --- Assignment detail & submission ------------------------------------
 
+    /**
+     * Opens an assignment detail from anywhere (Sites list or Home feed).
+     * When the tapped assignment belongs to a different course than the one
+     * currently selected, the Sites state is first anchored to that course
+     * (resolved from the site id in the detail URL) so the detail renders
+     * under the right course and Back returns to that course's Assignments.
+     */
     fun openAssignment(detailUrl: String) {
         detailJob?.cancel()
         submitJob?.cancel()
-        _state.update {
-            it.copy(
-                selectedAssignmentUrl = detailUrl,
-                assignmentDetail = null,
-                isLoadingAssignment = true,
-                assignmentError = null,
-                assignmentErrorMessage = null,
-                draftText = "",
-                pendingFiles = emptyList(),
-                isSubmitting = false,
-                removedAttachmentIds = emptySet(),
-                submitArmed = false,
-                submissionNotice = null,
-                submissionError = null,
-            )
+        val current = _state.value
+        val targetSiteId = SitesEndpoints.siteIdFromUrl(detailUrl)
+        val sameSite = targetSiteId != null && current.selectedSite?.id == targetSiteId
+        if (!sameSite) {
+            cancelSiteContextJobs()
+            folderStack.clear()
+        }
+        _state.update { state ->
+            if (sameSite) {
+                state.copy(
+                    selectedAssignmentUrl = detailUrl,
+                    assignmentDetail = null,
+                    isLoadingAssignment = true,
+                    assignmentError = null,
+                    assignmentErrorMessage = null,
+                    draftText = "",
+                    pendingFiles = emptyList(),
+                    isSubmitting = false,
+                    removedAttachmentIds = emptySet(),
+                    submitArmed = false,
+                    submissionNotice = null,
+                    submissionError = null,
+                )
+            } else {
+                // Keep the Sites list while the course context resolves; the
+                // assignment detail is shown immediately from its URL.
+                SitesUiState(
+                    terms = state.terms,
+                    isLoadingSites = state.isLoadingSites,
+                    sitesError = state.sitesError,
+                    sitesErrorMessage = state.sitesErrorMessage,
+                    selectedAssignmentUrl = detailUrl,
+                    isLoadingAssignment = true,
+                )
+            }
         }
         loadAssignmentDetail(detailUrl, loadCache = true)
+        if (sameSite || targetSiteId == null) return
+
+        assignmentSiteJob?.cancel()
+        assignmentSiteJob = viewModelScope.launch {
+            var terms = runCatching { repository.cachedTerms() }.getOrDefault(emptyList())
+            var site = findSite(terms, targetSiteId)
+            if (site == null) {
+                val result = try {
+                    repository.syncTerms()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    SitesSyncResult.Failure(SitesError.UNKNOWN)
+                }
+                if (result is SitesSyncResult.Success) {
+                    terms = result.value
+                    site = findSite(terms, targetSiteId)
+                }
+            }
+            if (site == null || _state.value.selectedAssignmentUrl != detailUrl) return@launch
+            siteJob?.cancel()
+            resourcesJob?.cancel()
+            assignmentsJob?.cancel()
+            folderStack.clear()
+            _state.update { state ->
+                state.copy(
+                    terms = state.terms.ifEmpty { terms },
+                    isLoadingSites = false,
+                    sitesError = null,
+                    sitesErrorMessage = null,
+                    selectedSite = site,
+                    siteTools = null,
+                    isLoadingTools = true,
+                    toolsError = null,
+                    toolsErrorMessage = null,
+                    section = SiteSection.ASSIGNMENTS,
+                    resourcePath = "",
+                    resourceUrl = SitesEndpoints.resourceGroupUrl(site.id).toString(),
+                    resourceDirectory = null,
+                    isLoadingResources = false,
+                    resourceError = null,
+                    resourceErrorMessage = null,
+                    assignments = null,
+                    isLoadingAssignments = false,
+                    assignmentsError = null,
+                    assignmentsErrorMessage = null,
+                )
+            }
+            startSiteToolsSync(site.id, loadCachedFirst = true)
+        }
     }
+
+    private fun findSite(terms: List<SiteTerm>, siteId: String): CourseSite? =
+        terms.asSequence()
+            .flatMap { term -> term.sites.asSequence() }
+            .firstOrNull { candidate -> candidate.id == siteId }
 
     fun refreshAssignment() {
         val state = _state.value
@@ -709,6 +791,7 @@ class SitesViewModel(
 
     fun closeAssignment() {
         if (_state.value.isSubmitting) return
+        assignmentSiteJob?.cancel()
         detailJob?.cancel()
         submitJob?.cancel()
         _state.update {
@@ -1092,11 +1175,16 @@ class SitesViewModel(
     // --- Helpers ------------------------------------------------------------
 
     private fun cancelSiteJobs() {
+        cancelSiteContextJobs()
+        detailJob?.cancel()
+        submitJob?.cancel()
+    }
+
+    private fun cancelSiteContextJobs() {
         siteJob?.cancel()
         resourcesJob?.cancel()
         assignmentsJob?.cancel()
-        detailJob?.cancel()
-        submitJob?.cancel()
+        assignmentSiteJob?.cancel()
     }
 
     private fun isActiveSite(siteId: String): Boolean =

@@ -307,3 +307,9 @@
 - Requested: on assignment cards put the course-code tag first, then the due/submitted/status tag.
 - Changes: `AssignmentUpdateCard` top `FlowRow` now renders the muted `26AIE115` course-code pill before the accent status pill (`DUE 4 JAN · 10:10 AM`, `SUBMITTED`, `DRAFT`); `NEW` stays after. Bumped to `0.6.14` (`versionCode 40`).
 - Verification: unit tests + lint + signed release build; published GitHub release v0.6.14. Device `55006ce6` not connected for on-device check.
+
+## 2026-12-23 (v0.6.15 open Home assignment taps directly in their course detail)
+- Reported: tapping an assignment in the Home feed landed on the Sites course-selection list, not Sites → course → assignment detail/submission page.
+- Cause: Home called `SitesViewModel.openAssignment(detailUrl)` without selecting a course; `selectedSite` stayed null, and `SitesScreen` prioritised `selectedSite == null -> SitesListPane`, so the assignment detail state was never shown.
+- Changes: `SitesEndpoints.siteIdFromUrl` parses `/portal/site/{id}` from the detail URL; `SitesViewModel.openAssignment` now deep-links the detail immediately and, when the course context is missing/different, resolves the course from cached terms (fallback `syncTerms`) on a dedicated `assignmentSiteJob`, anchors `selectedSite` + tools/Assignments load while preserving assignment detail state/job; `SitesScreen` renders `AssignmentDetailPane` whenever `selectedAssignmentUrl != null` (even if course resolution fails) and Back handles assignment → course detail → Sites list. Added `SitesEndpointsTest` (3 tests). Bumped to `0.6.15` (`versionCode 41`).
+- Verification: unit tests + lint + signed release build; published GitHub release v0.6.15. Device not connected for on-device check.
