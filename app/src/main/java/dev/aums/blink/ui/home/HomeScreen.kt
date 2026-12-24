@@ -409,6 +409,7 @@ private fun HeroBlock(
                     animate = animateName,
                     style = AmriGoType.Display,
                     color = AmriGo.OnSurface,
+                    scrambleColor = AmriGo.Muted,
                 )
                 if (rollNumber.isNotBlank()) {
                     Text(

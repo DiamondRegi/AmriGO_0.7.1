@@ -70,7 +70,7 @@ internal val LocalUsernameDecodeState = compositionLocalOf<UsernameDecodeState?>
  * unit tested without running an animation.
  */
 internal object UsernameScramble {
-    const val DURATION_MS = 900L
+    const val DURATION_MS = 1100L
     const val TICK_MS = 55L
     const val GLYPHS = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789#%&@+=?"
 
@@ -113,7 +113,8 @@ internal object UsernameScramble {
  * real profile name is available and Home is settled. The final text layout is
  * measured once and every glyph is placed into its final character box, so
  * random glyph widths never reflow the name, move the avatar, or change the
- * hero height.
+ * hero height. Still-scrambled letters use [scrambleColor] and turn back to the
+ * final [color] as the decode reveals them; fixed separators stay at [color].
  */
 @Composable
 internal fun UsernameDecodeText(
@@ -122,6 +123,7 @@ internal fun UsernameDecodeText(
     style: TextStyle,
     color: Color,
     modifier: Modifier = Modifier,
+    scrambleColor: Color = color.copy(alpha = 0.45f),
 ) {
     val decodeState = LocalUsernameDecodeState.current
     val homeSettled = LocalBlinkHomeSettled.current
@@ -201,15 +203,20 @@ internal fun UsernameDecodeText(
         val drawableIndices = remember(name) {
             name.indices.filter { !name[it].isWhitespace() }
         }
+        val revealedCount = if (running) revealed else 0
 
         Layout(
             content = {
                 drawableIndices.forEach { index ->
+                    val char = name[index]
+                    val stillScrambling = scrambling &&
+                        char.isLetterOrDigit() &&
+                        index >= revealedCount
                     key(index) {
                         Text(
                             text = shown[index].toString(),
                             style = style,
-                            color = color,
+                            color = if (stillScrambling) scrambleColor else color,
                             softWrap = false,
                             maxLines = 1,
                         )
