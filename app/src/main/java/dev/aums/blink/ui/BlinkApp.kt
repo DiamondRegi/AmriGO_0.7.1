@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -38,6 +39,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,17 +52,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.aums.blink.R
 import dev.aums.blink.data.profile.ProgramBranchFormatter
@@ -69,6 +75,23 @@ import dev.aums.blink.ui.components.StudentAvatar
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
 import kotlinx.coroutines.flow.collect
+import kotlin.math.roundToInt
+
+/** Center of the fixed top-bar avatar in root coordinates, for Home's collapsing avatar. */
+internal val LocalBlinkTopBarAvatarCenter = compositionLocalOf<Offset?> { null }
+
+/**
+ * Shared geometry for Home's hero avatar, which flies from the hero slot into
+ * the fixed top-bar avatar slot while the Home list scrolls. Hoisted to the app
+ * shell so the overlay can draw above the fixed bar.
+ */
+internal class HomeAvatarFlightState {
+    var active by mutableStateOf(false)
+    var startCenter by mutableStateOf<Offset?>(null)
+    var progress by mutableStateOf(0f)
+}
+
+internal val LocalHomeAvatarFlight = compositionLocalOf<HomeAvatarFlightState?> { null }
 
 /** Small custom book icon for Sites; material-icons-core has no book glyph. */
 private val SitesBookIcon: ImageVector by lazy {
@@ -129,7 +152,6 @@ fun BlinkApp(
     onLogout: () -> Unit,
     homeContent: @Composable (
         onOpenProfile: () -> Unit,
-        onOpenSettings: () -> Unit,
         onSelectTab: (BlinkTab) -> Unit,
     ) -> Unit,
     attendanceContent: @Composable () -> Unit,
@@ -190,6 +212,10 @@ fun BlinkApp(
             .calculateBottomPadding()
         val tabBarBottomInset = blinkTabBarBottomInset(navBarBottom)
         val compact = compactState.value
+        var topBarAvatarCenter by remember { mutableStateOf<Offset?>(null) }
+        val avatarFlight = remember { HomeAvatarFlightState() }
+        val pagerScrolling = pagerState.isScrollInProgress
+        val showHomeFlight = selectedTab == BlinkTab.Home && !pagerScrolling
 
         // Tab clicks/deep links drive the pager; stopped swipes reconcile back.
         LaunchedEffect(selectedTab) {
@@ -228,59 +254,88 @@ fun BlinkApp(
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
-            CompositionLocalProvider(
-                LocalBlinkTabBarBottomInset provides tabBarBottomInset,
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(AmriGo.Surface),
             ) {
-                HorizontalPager(
-                    state = pagerState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .nestedScroll(nestedScrollConnection),
-                ) { page ->
-                    val tab = BlinkTab.entries[page]
-                    CompositionLocalProvider(
-                        LocalBlinkTabActive provides (selectedTab == tab),
-                    ) {
-                        when (tab) {
-                            BlinkTab.Home -> Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(AmriGo.Surface)
-                                    .statusBarsPadding(),
-                            ) {
-                                homeContent(
-                                    { showProfileSheet = true },
-                                    { showSettings = true },
-                                    { selected -> selectedTab = selected },
-                                )
-                            }
-
-                            else -> Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(AmriGo.Surface),
-                            ) {
-                                AmriGoTopBar(
-                                    name = displayName,
-                                    photo = photo,
-                                    onOpenProfile = { showProfileSheet = true },
-                                )
-                                Box(
+                // Shared top bar stays fixed while the pages below swipe.
+                AmriGoTopBar(
+                    name = displayName,
+                    photo = photo,
+                    showAvatar = !(showHomeFlight && avatarFlight.active),
+                    onOpenProfile = { showProfileSheet = true },
+                    onOpenSettings = { showSettings = true },
+                    onAvatarPositioned = { center ->
+                        if (topBarAvatarCenter != center) topBarAvatarCenter = center
+                    },
+                )
+                CompositionLocalProvider(
+                    LocalBlinkTabBarBottomInset provides tabBarBottomInset,
+                    LocalBlinkTopBarAvatarCenter provides topBarAvatarCenter,
+                    LocalHomeAvatarFlight provides avatarFlight,
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .nestedScroll(nestedScrollConnection),
+                    ) { page ->
+                        val tab = BlinkTab.entries[page]
+                        CompositionLocalProvider(
+                            LocalBlinkTabActive provides (selectedTab == tab),
+                        ) {
+                            when (tab) {
+                                BlinkTab.Home -> Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .weight(1f),
+                                        .fillMaxSize()
+                                        .background(AmriGo.Surface),
                                 ) {
-                                    when (tab) {
-                                        BlinkTab.Attendance -> attendanceContent()
-                                        BlinkTab.Marks -> marksContent()
-                                        BlinkTab.Sites -> sitesContent()
-                                        BlinkTab.Home -> Unit
-                                    }
+                                    homeContent(
+                                        { showProfileSheet = true },
+                                        { selected -> selectedTab = selected },
+                                    )
+                                }
+
+                                BlinkTab.Attendance -> Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(AmriGo.Surface),
+                                ) {
+                                    attendanceContent()
+                                }
+
+                                BlinkTab.Marks -> Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(AmriGo.Surface),
+                                ) {
+                                    marksContent()
+                                }
+
+                                BlinkTab.Sites -> Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(AmriGo.Surface),
+                                ) {
+                                    sitesContent()
                                 }
                             }
                         }
                     }
                 }
+            }
+
+            if (showHomeFlight) {
+                HomeFlyingAvatar(
+                    flight = avatarFlight,
+                    endCenter = topBarAvatarCenter,
+                    photo = photo,
+                    name = displayName,
+                    onOpenProfile = { showProfileSheet = true },
+                    modifier = Modifier.align(Alignment.TopStart),
+                )
             }
 
             BlinkTabBar(
@@ -316,10 +371,52 @@ fun BlinkApp(
 }
 
 @Composable
+private fun HomeFlyingAvatar(
+    flight: HomeAvatarFlightState,
+    endCenter: Offset?,
+    photo: ByteArray?,
+    name: String,
+    onOpenProfile: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val start = flight.startCenter
+    if (!flight.active || start == null || endCenter == null) return
+    val density = LocalDensity.current
+    val avatarSizePx = with(density) { 96.dp.toPx() }
+    Box(
+        modifier = modifier
+            .offset {
+                val progress = flight.progress
+                val centerX = start.x + (endCenter.x - start.x) * progress
+                val centerY = start.y + (endCenter.y - start.y) * progress
+                IntOffset(
+                    (centerX - avatarSizePx / 2f).roundToInt(),
+                    (centerY - avatarSizePx / 2f).roundToInt(),
+                )
+            }
+            .size(96.dp)
+            .graphicsLayer {
+                val progress = flight.progress
+                val scale = 1f + (36f / 96f - 1f) * progress
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onOpenProfile)
+            .semantics { contentDescription = "Open profile menu" },
+    ) {
+        StudentAvatar(photo = photo, name = name, size = 96.dp)
+    }
+}
+
+@Composable
 private fun AmriGoTopBar(
     name: String,
     photo: ByteArray?,
+    showAvatar: Boolean,
     onOpenProfile: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onAvatarPositioned: (Offset) -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -348,13 +445,46 @@ private fun AmriGoTopBar(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Box(
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable(role = Role.Button, onClick = onOpenProfile)
-                .semantics { contentDescription = "Open profile menu" },
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            StudentAvatar(photo = photo, name = name, size = 36.dp)
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button, onClick = onOpenSettings)
+                    .semantics { contentDescription = "Open settings" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Settings,
+                    contentDescription = null,
+                    tint = AmriGo.OnSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .onGloballyPositioned { coords ->
+                        onAvatarPositioned(coords.boundsInRoot().center)
+                    }
+                    .then(
+                        if (showAvatar) {
+                            Modifier
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClick = onOpenProfile)
+                                .semantics { contentDescription = "Open profile menu" }
+                        } else {
+                            Modifier
+                        },
+                    ),
+            ) {
+                if (showAvatar) {
+                    StudentAvatar(photo = photo, name = name, size = 36.dp)
+                }
+            }
         }
     }
 }

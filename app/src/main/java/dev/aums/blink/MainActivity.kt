@@ -198,7 +198,7 @@ class MainActivity : ComponentActivity() {
                                 username = username,
                                 semesterLabel = homeState.attendance?.semesterLabel,
                                 onLogout = authViewModel::logout,
-                                homeContent = { onOpenProfile, onOpenSettings, onSelectTab ->
+                                homeContent = { onOpenProfile, onSelectTab ->
                                     HomeScreen(
                                         state = homeState,
                                         onRefresh = {
@@ -206,7 +206,6 @@ class MainActivity : ComponentActivity() {
                                             updateViewModel.check()
                                         },
                                         onOpenProfile = onOpenProfile,
-                                        onOpenSettings = onOpenSettings,
                                         onOpenAttendance = {
                                             onSelectTab(BlinkTab.Attendance)
                                         },

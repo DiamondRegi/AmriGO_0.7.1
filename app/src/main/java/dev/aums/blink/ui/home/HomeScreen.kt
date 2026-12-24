@@ -8,7 +8,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -37,7 +36,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
@@ -46,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,19 +65,18 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,7 +84,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
-import dev.aums.blink.R
 import dev.aums.blink.data.home.AttendanceSeverity
 import dev.aums.blink.data.home.HomeAssignmentStatus
 import dev.aums.blink.data.home.HomeAttendanceSummary
@@ -97,7 +94,10 @@ import dev.aums.blink.data.home.HomeUiState
 import dev.aums.blink.data.profile.ProgramBranchFormatter
 import dev.aums.blink.data.update.UpdateUiState
 import dev.aums.blink.data.update.formatApkSize
+import dev.aums.blink.ui.LocalBlinkTabActive
 import dev.aums.blink.ui.LocalBlinkTabBarBottomInset
+import dev.aums.blink.ui.LocalBlinkTopBarAvatarCenter
+import dev.aums.blink.ui.LocalHomeAvatarFlight
 import dev.aums.blink.ui.components.AmriGoLoadingIndicator
 import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
 import dev.aums.blink.ui.components.RelativeTime
@@ -107,8 +107,9 @@ import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
 import java.util.Calendar
 import java.util.Locale
-import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+
 
 private val CardShape = RoundedCornerShape(24.dp)
 private val ControlShape = RoundedCornerShape(16.dp)
@@ -123,7 +124,6 @@ fun HomeScreen(
     state: HomeUiState,
     onRefresh: () -> Unit,
     onOpenProfile: () -> Unit,
-    onOpenSettings: () -> Unit,
     onOpenAttendance: () -> Unit,
     onOpenAssignment: (String) -> Unit,
     onOpenGrades: () -> Unit,
@@ -136,14 +136,15 @@ fun HomeScreen(
 ) {
     val listState = rememberLazyListState()
     val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
-    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
+    val headerAvatarCenter = LocalBlinkTopBarAvatarCenter.current
+    val isActive = LocalBlinkTabActive.current
+    val avatarFlight = LocalHomeAvatarFlight.current
     var heroAvatarCenter by remember { mutableStateOf<Offset?>(null) }
-    var headerAvatarCenter by remember { mutableStateOf<Offset?>(null) }
 
     // Scroll-driven collapse: the distance the hero avatar travels is the same
     // distance the list scrolls, so the avatar is translated 1:1 with the
-    // content while it scales down into the header corner.
-    val collapseProgress by remember {
+    // content while it scales down into the fixed top-bar corner.
+    val collapseProgress by remember(headerAvatarCenter) {
         derivedStateOf {
             val start = heroAvatarCenter
             val end = headerAvatarCenter
@@ -186,11 +187,17 @@ fun HomeScreen(
         if (keys.isNotEmpty()) onMarkSeen(keys)
     }
 
+    val collapse = collapseProgress
+    SideEffect {
+        avatarFlight?.active = isActive
+        avatarFlight?.startCenter = heroAvatarCenter
+        avatarFlight?.progress = collapse
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(AmriGo.Surface)
-            .onGloballyPositioned { rootOrigin = it.positionInRoot() },
+            .background(AmriGo.Surface),
     ) {
         // Subtle radial teal glow behind the hero.
         Box(
@@ -212,15 +219,6 @@ fun HomeScreen(
         )
 
         Column(modifier = Modifier.fillMaxSize()) {
-            HomeHeader(
-                progress = collapseProgress,
-                name = displayName,
-                onOpenSettings = onOpenSettings,
-                onAvatarTargetPositioned = { center ->
-                    if (headerAvatarCenter != center) headerAvatarCenter = center
-                },
-            )
-
             AmriGoPullToRefreshBox(
                 isRefreshing = state.isSyncing && !state.isInitialLoading,
                 onRefresh = onRefresh,
@@ -352,125 +350,6 @@ fun HomeScreen(
                 }
             }
         }
-
-        // Single avatar rendered above the list. Its translate() and scale()
-        // are mapped directly from the scroll position, so the same picture
-        // physically travels from the hero into the header corner.
-        val start = heroAvatarCenter
-        val end = headerAvatarCenter
-        if (start != null && end != null) {
-            val density = LocalDensity.current
-            val avatarSizePx = with(density) { 96.dp.toPx() }
-            val progress = collapseProgress
-            val centerX = start.x + (end.x - start.x) * progress
-            val centerY = start.y + (end.y - start.y) * progress
-            val scale = 1f + (36f / 96f - 1f) * progress
-            Box(
-                modifier = Modifier
-                    .size(96.dp)
-                    .offset {
-                        IntOffset(
-                            (centerX - rootOrigin.x - avatarSizePx / 2f).roundToInt(),
-                            (centerY - rootOrigin.y - avatarSizePx / 2f).roundToInt(),
-                        )
-                    }
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onOpenProfile)
-                    .semantics { contentDescription = "Open profile menu" },
-            ) {
-                StudentAvatar(photo = state.photo, name = displayName, size = 96.dp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun HomeHeader(
-    progress: Float,
-    name: String,
-    onOpenSettings: () -> Unit,
-    onAvatarTargetPositioned: (Offset) -> Unit,
-) {
-    val titleProgress = ((progress - 0.2f) / 0.55f).coerceIn(0f, 1f)
-    val gearProgress = (progress / 0.35f).coerceIn(0f, 1f)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Image(
-                painter = painterResource(R.drawable.amrigo_emblem),
-                contentDescription = null,
-                modifier = Modifier.size(28.dp),
-            )
-            Box(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "AmriGO",
-                    style = AmriGoType.Wordmark,
-                    color = AmriGo.OnSurface,
-                    maxLines = 1,
-                    modifier = Modifier.graphicsLayer {
-                        alpha = 1f - titleProgress
-                        translationY = -titleProgress * 6.dp.toPx()
-                    },
-                )
-                Text(
-                    text = name,
-                    style = AmriGoType.Wordmark,
-                    color = AmriGo.OnSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.graphicsLayer {
-                        alpha = titleProgress
-                        translationY = (1f - titleProgress) * 8.dp.toPx()
-                    },
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .onGloballyPositioned { coords ->
-                    onAvatarTargetPositioned(coords.boundsInRoot().center)
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .graphicsLayer {
-                        alpha = 1f - gearProgress
-                        scaleX = 1f - gearProgress * 0.35f
-                        scaleY = 1f - gearProgress * 0.35f
-                    }
-                    .clip(CircleShape)
-                    .clickable(
-                        enabled = gearProgress < 0.5f,
-                        role = Role.Button,
-                        onClick = onOpenSettings,
-                    )
-                    .semantics { contentDescription = "Open settings" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Settings,
-                    contentDescription = null,
-                    tint = AmriGo.OnSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-        }
     }
 }
 
@@ -511,8 +390,9 @@ private fun HeroBlock(
                     )
                 }
             }
-            // Transparent slot: the visible avatar is the scroll-driven overlay
-            // in HomeScreen, which starts exactly over this box.
+            // Transparent slot: the visible avatar is the flight overlay in the
+            // app shell, which starts exactly over this box and travels to the
+            // fixed top-bar avatar slot while scrolling.
             Box(
                 modifier = Modifier
                     .size(96.dp)
