@@ -253,6 +253,9 @@ fun HomeScreen(
                                 state.profile?.programBranch.orEmpty(),
                             ),
                             semester = state.attendance?.semesterLabel,
+                            photo = state.photo,
+                            showAvatar = collapse <= 0.01f,
+                            onOpenProfile = onOpenProfile,
                             onAvatarPositioned = { rect ->
                                 // Measure the resting hero slot once (and again when
                                 // back at the very top). Re-measuring while the list
@@ -367,6 +370,9 @@ private fun HeroBlock(
     rollNumber: String,
     branch: String,
     semester: String?,
+    photo: ByteArray?,
+    showAvatar: Boolean,
+    onOpenProfile: () -> Unit,
     onAvatarPositioned: (Rect) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -397,16 +403,28 @@ private fun HeroBlock(
                     )
                 }
             }
-            // Transparent slot: the visible avatar is the flight overlay in the
-            // app shell, which starts exactly over this box and travels to the
-            // fixed top-bar avatar slot while scrolling.
+            // Avatar slot: shows the avatar at rest; once scrolling starts the
+            // shell-level flight overlay takes over from this exact center and
+            // carries the same picture up into the fixed top-bar corner.
             Box(
                 modifier = Modifier
                     .size(96.dp)
                     .onGloballyPositioned { coords ->
                         onAvatarPositioned(coords.boundsInRoot())
                     },
-            )
+            ) {
+                if (showAvatar) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button, onClick = onOpenProfile)
+                            .semantics { contentDescription = "Open profile menu" },
+                    ) {
+                        StudentAvatar(photo = photo, name = name, size = 96.dp)
+                    }
+                }
+            }
         }
         Row(
             verticalAlignment = Alignment.CenterVertically,

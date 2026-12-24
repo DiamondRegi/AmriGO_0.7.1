@@ -218,6 +218,16 @@ fun BlinkApp(
         val avatarFlight = remember { HomeAvatarFlightState() }
         val showHomeFlight = selectedTab == BlinkTab.Home
         val homeAvatarProgress = if (showHomeFlight) avatarFlight.progress else 1f
+        val topBarTitleProgress = if (showHomeFlight) {
+            ((homeAvatarProgress - 0.2f) / 0.55f).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
+        val gearAlpha = if (showHomeFlight) {
+            (1f - (homeAvatarProgress - 0.35f) / 0.35f).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
 
         // Tab clicks/deep links drive the pager; stopped swipes reconcile back.
         LaunchedEffect(selectedTab) {
@@ -265,7 +275,9 @@ fun BlinkApp(
                 AmriGoTopBar(
                     name = displayName,
                     photo = photo,
-                    showAvatar = !showHomeFlight,
+                    showAvatar = !showHomeFlight || homeAvatarProgress >= 0.99f,
+                    titleProgress = topBarTitleProgress,
+                    gearAlpha = gearAlpha,
                     gearInsetDp = (1f - homeAvatarProgress) * 48f,
                     onOpenProfile = { showProfileSheet = true },
                     onOpenSettings = { showSettings = true },
@@ -385,7 +397,7 @@ private fun HomeFlyingAvatar(
     val start = flight.startCenter
     if (!flight.active || endCenter == null) return
     val progress = flight.progress
-    if (start == null && progress <= 0.01f) return
+    if (progress <= 0.01f) return
     val density = LocalDensity.current
     val avatarSizePx = with(density) { 96.dp.toPx() }
     Box(
@@ -421,6 +433,8 @@ private fun AmriGoTopBar(
     name: String,
     photo: ByteArray?,
     showAvatar: Boolean,
+    titleProgress: Float,
+    gearAlpha: Float,
     gearInsetDp: Float,
     onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -445,35 +459,59 @@ private fun AmriGoTopBar(
                 contentDescription = null,
                 modifier = Modifier.size(28.dp),
             )
-            Text(
-                text = name,
-                style = AmriGoType.Wordmark,
-                color = AmriGo.OnSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Box(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "AmriGO",
+                    style = AmriGoType.Wordmark,
+                    color = AmriGo.OnSurface,
+                    maxLines = 1,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = 1f - titleProgress
+                        translationY = -titleProgress * 6.dp.toPx()
+                    },
+                )
+                Text(
+                    text = name,
+                    style = AmriGoType.Wordmark,
+                    color = AmriGo.OnSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.graphicsLayer {
+                        alpha = titleProgress
+                        translationY = (1f - titleProgress) * 8.dp.toPx()
+                    },
+                )
+            }
         }
         Box(
             modifier = Modifier
                 .width(88.dp)
                 .height(40.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset(x = gearInsetDp.dp)
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onOpenSettings)
-                    .semantics { contentDescription = "Open settings" },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Settings,
-                    contentDescription = null,
-                    tint = AmriGo.OnSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
-                )
+            if (gearAlpha > 0.01f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .offset(x = gearInsetDp.dp)
+                        .size(40.dp)
+                        .graphicsLayer {
+                            alpha = gearAlpha
+                            val scale = 0.7f + 0.3f * gearAlpha
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onOpenSettings)
+                        .semantics { contentDescription = "Open settings" },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Settings,
+                        contentDescription = null,
+                        tint = AmriGo.OnSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
             Box(
                 modifier = Modifier
