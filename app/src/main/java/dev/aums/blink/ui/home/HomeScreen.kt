@@ -43,6 +43,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
@@ -192,6 +193,12 @@ fun HomeScreen(
         avatarFlight?.active = isActive
         avatarFlight?.startCenter = heroAvatarCenter
         avatarFlight?.progress = collapse
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            avatarFlight?.active = false
+            avatarFlight?.startCenter = null
+        }
     }
 
     Box(

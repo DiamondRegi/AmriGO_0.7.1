@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -214,8 +216,8 @@ fun BlinkApp(
         val compact = compactState.value
         var topBarAvatarCenter by remember { mutableStateOf<Offset?>(null) }
         val avatarFlight = remember { HomeAvatarFlightState() }
-        val pagerScrolling = pagerState.isScrollInProgress
-        val showHomeFlight = selectedTab == BlinkTab.Home && !pagerScrolling
+        val showHomeFlight = selectedTab == BlinkTab.Home
+        val homeAvatarProgress = if (showHomeFlight) avatarFlight.progress else 1f
 
         // Tab clicks/deep links drive the pager; stopped swipes reconcile back.
         LaunchedEffect(selectedTab) {
@@ -263,7 +265,8 @@ fun BlinkApp(
                 AmriGoTopBar(
                     name = displayName,
                     photo = photo,
-                    showAvatar = !(showHomeFlight && avatarFlight.active),
+                    showAvatar = !showHomeFlight,
+                    gearInsetDp = (1f - homeAvatarProgress) * 48f,
                     onOpenProfile = { showProfileSheet = true },
                     onOpenSettings = { showSettings = true },
                     onAvatarPositioned = { center ->
@@ -380,15 +383,19 @@ private fun HomeFlyingAvatar(
     modifier: Modifier = Modifier,
 ) {
     val start = flight.startCenter
-    if (!flight.active || start == null || endCenter == null) return
+    if (!flight.active || endCenter == null) return
+    val progress = flight.progress
+    if (start == null && progress <= 0.01f) return
     val density = LocalDensity.current
     val avatarSizePx = with(density) { 96.dp.toPx() }
     Box(
         modifier = modifier
             .offset {
-                val progress = flight.progress
-                val centerX = start.x + (endCenter.x - start.x) * progress
-                val centerY = start.y + (endCenter.y - start.y) * progress
+                val p = flight.progress
+                val startX = start?.x
+                val startY = start?.y
+                val centerX = if (startX != null) startX + (endCenter.x - startX) * p else endCenter.x
+                val centerY = if (startY != null) startY + (endCenter.y - startY) * p else endCenter.y
                 IntOffset(
                     (centerX - avatarSizePx / 2f).roundToInt(),
                     (centerY - avatarSizePx / 2f).roundToInt(),
@@ -414,6 +421,7 @@ private fun AmriGoTopBar(
     name: String,
     photo: ByteArray?,
     showAvatar: Boolean,
+    gearInsetDp: Float,
     onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onAvatarPositioned: (Offset) -> Unit,
@@ -445,12 +453,15 @@ private fun AmriGoTopBar(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Box(
+            modifier = Modifier
+                .width(88.dp)
+                .height(40.dp),
         ) {
             Box(
                 modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .offset(x = gearInsetDp.dp)
                     .size(40.dp)
                     .clip(CircleShape)
                     .clickable(role = Role.Button, onClick = onOpenSettings)
@@ -466,6 +477,7 @@ private fun AmriGoTopBar(
             }
             Box(
                 modifier = Modifier
+                    .align(Alignment.CenterEnd)
                     .size(36.dp)
                     .onGloballyPositioned { coords ->
                         onAvatarPositioned(coords.boundsInRoot().center)
