@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,7 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -68,12 +66,10 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -81,7 +77,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
@@ -95,7 +90,7 @@ import dev.aums.blink.data.home.HomeUiState
 import dev.aums.blink.data.profile.ProgramBranchFormatter
 import dev.aums.blink.data.update.UpdateUiState
 import dev.aums.blink.data.update.formatApkSize
-import dev.aums.blink.ui.LocalBlinkTabActive
+import dev.aums.blink.ui.LocalBlinkHomeSettled
 import dev.aums.blink.ui.LocalBlinkTabBarBottomInset
 import dev.aums.blink.ui.LocalBlinkTopBarAvatarCenter
 import dev.aums.blink.ui.LocalHomeAvatarFlight
@@ -138,15 +133,30 @@ fun HomeScreen(
     val listState = rememberLazyListState()
     val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
     val headerAvatarCenter = LocalBlinkTopBarAvatarCenter.current
-    val isActive = LocalBlinkTabActive.current
+    val homeSettled = LocalBlinkHomeSettled.current
     val avatarFlight = LocalHomeAvatarFlight.current
     var heroAvatarCenter by remember { mutableStateOf<Offset?>(null) }
+    val heroCoordsHolder = remember { arrayOfNulls<LayoutCoordinates>(1) }
+
+    // Re-measure once the pager is parked on Home; during page swipes the
+    // layout coordinates are off-screen/translating and must not be captured.
+    LaunchedEffect(homeSettled) {
+        if (homeSettled) {
+            val coords = heroCoordsHolder[0]
+            val atTop = listState.firstVisibleItemIndex == 0 &&
+                listState.firstVisibleItemScrollOffset == 0
+            if (coords != null && coords.isAttached && atTop) {
+                heroAvatarCenter = coords.boundsInRoot().center
+            }
+        }
+    }
 
     // Scroll-driven collapse: the distance the hero avatar travels is the same
     // distance the list scrolls, so the avatar is translated 1:1 with the
     // content while it scales down into the fixed top-bar corner.
-    val collapseProgress by remember(headerAvatarCenter) {
+    val collapseProgress by remember(homeSettled, headerAvatarCenter) {
         derivedStateOf {
+            if (!homeSettled) return@derivedStateOf 0f
             val start = heroAvatarCenter
             val end = headerAvatarCenter
             if (start != null && end != null) {
@@ -190,14 +200,15 @@ fun HomeScreen(
 
     val collapse = collapseProgress
     SideEffect {
-        avatarFlight?.active = isActive
-        avatarFlight?.startCenter = heroAvatarCenter
+        avatarFlight?.active = homeSettled
+        avatarFlight?.startCenter = if (homeSettled) heroAvatarCenter else null
         avatarFlight?.progress = collapse
     }
     DisposableEffect(Unit) {
         onDispose {
             avatarFlight?.active = false
             avatarFlight?.startCenter = null
+            avatarFlight?.progress = 0f
         }
     }
 
@@ -256,15 +267,15 @@ fun HomeScreen(
                             photo = state.photo,
                             showAvatar = collapse <= 0.01f,
                             onOpenProfile = onOpenProfile,
-                            onAvatarPositioned = { rect ->
-                                // Measure the resting hero slot once (and again when
-                                // back at the very top). Re-measuring while the list
-                                // scrolls feeds clipped bounds back into the mapping
-                                // and makes the avatar jump near the end.
+                            onAvatarPositioned = { coords ->
+                                heroCoordsHolder[0] = coords
                                 val atTop = listState.firstVisibleItemIndex == 0 &&
                                     listState.firstVisibleItemScrollOffset == 0
-                                if (heroAvatarCenter == null || atTop) {
-                                    heroAvatarCenter = rect.center
+                                if (homeSettled && atTop) {
+                                    val center = coords.boundsInRoot().center
+                                    if (heroAvatarCenter != center) {
+                                        heroAvatarCenter = center
+                                    }
                                 }
                             },
                         )
@@ -373,7 +384,7 @@ private fun HeroBlock(
     photo: ByteArray?,
     showAvatar: Boolean,
     onOpenProfile: () -> Unit,
-    onAvatarPositioned: (Rect) -> Unit,
+    onAvatarPositioned: (LayoutCoordinates) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -410,7 +421,7 @@ private fun HeroBlock(
                 modifier = Modifier
                     .size(96.dp)
                     .onGloballyPositioned { coords ->
-                        onAvatarPositioned(coords.boundsInRoot())
+                        onAvatarPositioned(coords)
                     },
             ) {
                 if (showAvatar) {

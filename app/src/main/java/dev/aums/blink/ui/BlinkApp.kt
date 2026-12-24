@@ -41,6 +41,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,6 +95,13 @@ internal class HomeAvatarFlightState {
 }
 
 internal val LocalHomeAvatarFlight = compositionLocalOf<HomeAvatarFlightState?> { null }
+
+/**
+ * True only while the pager is parked on Home (not mid-swipe and not while a
+ * tab change is still animating). Home's avatar measurement and flight state
+ * are gated on this so off-screen pager coordinates never leak into the top bar.
+ */
+internal val LocalBlinkHomeSettled = compositionLocalOf { false }
 
 /** Small custom book icon for Sites; material-icons-core has no book glyph. */
 private val SitesBookIcon: ImageVector by lazy {
@@ -216,17 +224,41 @@ fun BlinkApp(
         val compact = compactState.value
         var topBarAvatarCenter by remember { mutableStateOf<Offset?>(null) }
         val avatarFlight = remember { HomeAvatarFlightState() }
-        val showHomeFlight = selectedTab == BlinkTab.Home
-        val homeAvatarProgress = if (showHomeFlight) avatarFlight.progress else 1f
-        val topBarTitleProgress = if (showHomeFlight) {
+        val homeSettled = selectedTab == BlinkTab.Home &&
+            !pagerState.isScrollInProgress &&
+            pagerState.settledPage == BlinkTab.Home.ordinal
+        val onHome = selectedTab == BlinkTab.Home
+        val homeAvatarProgress = if (onHome) {
+            avatarFlight.progress.coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        val overlayAvailable = homeSettled &&
+            avatarFlight.active &&
+            avatarFlight.startCenter != null
+        val showHomeOverlay = overlayAvailable &&
+            homeAvatarProgress > 0.01f &&
+            homeAvatarProgress < 0.99f
+        val showTopBarAvatar = !onHome ||
+            homeAvatarProgress >= 0.99f ||
+            (homeAvatarProgress > 0.01f && !overlayAvailable)
+        val topBarTitleProgress = if (onHome) {
             ((homeAvatarProgress - 0.2f) / 0.55f).coerceIn(0f, 1f)
         } else {
             1f
         }
-        val gearAlpha = if (showHomeFlight) {
+        val gearAlpha = if (onHome) {
             (1f - (homeAvatarProgress - 0.35f) / 0.35f).coerceIn(0f, 1f)
         } else {
             0f
+        }
+        // Leaving Home must not leave stale flight geometry behind for the next visit.
+        SideEffect {
+            if (!homeSettled) {
+                avatarFlight.active = false
+                avatarFlight.startCenter = null
+                avatarFlight.progress = 0f
+            }
         }
 
         // Tab clicks/deep links drive the pager; stopped swipes reconcile back.
@@ -275,7 +307,7 @@ fun BlinkApp(
                 AmriGoTopBar(
                     name = displayName,
                     photo = photo,
-                    showAvatar = !showHomeFlight || homeAvatarProgress >= 0.99f,
+                    showAvatar = showTopBarAvatar,
                     titleProgress = topBarTitleProgress,
                     gearAlpha = gearAlpha,
                     gearInsetDp = (1f - homeAvatarProgress) * 48f,
@@ -289,6 +321,7 @@ fun BlinkApp(
                     LocalBlinkTabBarBottomInset provides tabBarBottomInset,
                     LocalBlinkTopBarAvatarCenter provides topBarAvatarCenter,
                     LocalHomeAvatarFlight provides avatarFlight,
+                    LocalBlinkHomeSettled provides homeSettled,
                 ) {
                     HorizontalPager(
                         state = pagerState,
@@ -342,7 +375,7 @@ fun BlinkApp(
                 }
             }
 
-            if (showHomeFlight) {
+            if (showHomeOverlay) {
                 HomeFlyingAvatar(
                     flight = avatarFlight,
                     endCenter = topBarAvatarCenter,
@@ -395,7 +428,7 @@ private fun HomeFlyingAvatar(
     modifier: Modifier = Modifier,
 ) {
     val start = flight.startCenter
-    if (!flight.active || endCenter == null) return
+    if (!flight.active || start == null || endCenter == null) return
     val progress = flight.progress
     if (progress <= 0.01f) return
     val density = LocalDensity.current
@@ -404,10 +437,10 @@ private fun HomeFlyingAvatar(
         modifier = modifier
             .offset {
                 val p = flight.progress
-                val startX = start?.x
-                val startY = start?.y
-                val centerX = if (startX != null) startX + (endCenter.x - startX) * p else endCenter.x
-                val centerY = if (startY != null) startY + (endCenter.y - startY) * p else endCenter.y
+                val startX = start.x
+                val startY = start.y
+                val centerX = startX + (endCenter.x - startX) * p
+                val centerY = startY + (endCenter.y - startY) * p
                 IntOffset(
                     (centerX - avatarSizePx / 2f).roundToInt(),
                     (centerY - avatarSizePx / 2f).roundToInt(),
@@ -440,6 +473,8 @@ private fun AmriGoTopBar(
     onOpenSettings: () -> Unit,
     onAvatarPositioned: (Offset) -> Unit,
 ) {
+    val brandAlpha = (1f - titleProgress / 0.45f).coerceIn(0f, 1f)
+    val nameAlpha = ((titleProgress - 0.45f) / 0.55f).coerceIn(0f, 1f)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -466,8 +501,8 @@ private fun AmriGoTopBar(
                     color = AmriGo.OnSurface,
                     maxLines = 1,
                     modifier = Modifier.graphicsLayer {
-                        alpha = 1f - titleProgress
-                        translationY = -titleProgress * 6.dp.toPx()
+                        alpha = brandAlpha
+                        translationY = -titleProgress * 10.dp.toPx()
                     },
                 )
                 Text(
@@ -477,8 +512,8 @@ private fun AmriGoTopBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.graphicsLayer {
-                        alpha = titleProgress
-                        translationY = (1f - titleProgress) * 8.dp.toPx()
+                        alpha = nameAlpha
+                        translationY = (1f - titleProgress) * 10.dp.toPx()
                     },
                 )
             }
