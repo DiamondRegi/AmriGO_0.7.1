@@ -42,9 +42,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -153,10 +153,12 @@ fun HomeScreen(
 
     // Scroll-driven collapse: the distance the hero avatar travels is the same
     // distance the list scrolls, so the avatar is translated 1:1 with the
-    // content while it scales down into the fixed top-bar corner.
-    val collapseProgress by remember(homeSettled, headerAvatarCenter) {
+    // content while it scales down into the fixed top-bar corner. This is kept
+    // as a live snapshot State read by the shell/overlay directly (no
+    // SideEffect publication), so top-bar and flight updates land in the same
+    // frame as the scroll instead of lagging behind by a composition pass.
+    val collapseProgress = remember(headerAvatarCenter, listState) {
         derivedStateOf {
-            if (!homeSettled) return@derivedStateOf 0f
             val start = heroAvatarCenter
             val end = headerAvatarCenter
             if (start != null && end != null) {
@@ -174,6 +176,13 @@ fun HomeScreen(
                     (listState.firstVisibleItemScrollOffset / 240f).coerceIn(0f, 1f)
                 }
             }
+        }
+    }
+    // Only the visibility flip toggles; reading this derived boolean keeps
+    // per-frame scroll work out of the Home/hero composition scopes.
+    val showHeroAvatar = remember(collapseProgress) {
+        derivedStateOf {
+            heroAvatarCenter == null || collapseProgress.value <= 0.005f
         }
     }
     val now by produceState(
@@ -198,24 +207,9 @@ fun HomeScreen(
         if (keys.isNotEmpty()) onMarkSeen(keys)
     }
 
-    val collapse = collapseProgress
     SideEffect {
-        if (homeSettled) {
-            avatarFlight?.active = true
-            avatarFlight?.startCenter = heroAvatarCenter
-            avatarFlight?.progress = collapse
-        } else {
-            // Keep the last published progress: it describes Home's saved scroll
-            // position and is used by the top bar while the pager animates.
-            avatarFlight?.active = false
-            avatarFlight?.startCenter = null
-        }
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            avatarFlight?.active = false
-            avatarFlight?.startCenter = null
-        }
+        avatarFlight?.progressSource = collapseProgress
+        avatarFlight?.startCenter = heroAvatarCenter
     }
 
     Box(
@@ -271,7 +265,7 @@ fun HomeScreen(
                             ),
                             semester = state.attendance?.semesterLabel,
                             photo = state.photo,
-                            showAvatar = collapse <= 0.01f,
+                            showAvatarState = showHeroAvatar,
                             onOpenProfile = onOpenProfile,
                             onAvatarPositioned = { coords ->
                                 heroCoordsHolder[0] = coords
@@ -388,10 +382,11 @@ private fun HeroBlock(
     branch: String,
     semester: String?,
     photo: ByteArray?,
-    showAvatar: Boolean,
+    showAvatarState: State<Boolean>,
     onOpenProfile: () -> Unit,
     onAvatarPositioned: (LayoutCoordinates) -> Unit,
 ) {
+    val showAvatar by showAvatarState
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),

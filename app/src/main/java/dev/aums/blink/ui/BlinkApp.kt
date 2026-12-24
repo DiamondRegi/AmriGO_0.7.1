@@ -1,9 +1,6 @@
 package dev.aums.blink.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -44,7 +41,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -88,14 +88,19 @@ import kotlin.math.roundToInt
 internal val LocalBlinkTopBarAvatarCenter = compositionLocalOf<Offset?> { null }
 
 /**
- * Shared geometry for Home's hero avatar, which flies from the hero slot into
- * the fixed top-bar avatar slot while the Home list scrolls. Hoisted to the app
- * shell so the overlay can draw above the fixed bar.
+ * Shared geometry and live scroll progress for Home's hero avatar, which
+ * translates 1:1 from the hero slot into the fixed top-bar corner. Hoisted to
+ * the app shell so the overlay draws above the fixed bar. `progressSource`
+ * points at Home's derived scroll state, so the shell reads progress in the
+ * same frame as the list scroll instead of waiting for a SideEffect pass.
  */
+@Stable
 internal class HomeAvatarFlightState {
-    var active by mutableStateOf(false)
     var startCenter by mutableStateOf<Offset?>(null)
-    var progress by mutableStateOf(0f)
+    var progressSource by mutableStateOf<State<Float>?>(null)
+
+    val progress: Float
+        get() = progressSource?.value ?: 0f
 }
 
 internal val LocalHomeAvatarFlight = compositionLocalOf<HomeAvatarFlightState?> { null }
@@ -180,12 +185,23 @@ fun BlinkApp(
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showProfileSheet by rememberSaveable { mutableStateOf(false) }
 
-    // Hoisted above the settings branch so Home's scroll collapse state survives
-    // a trip into Settings and back without a stale top-bar frame.
+    // Hoisted above the settings branch so Home's collapse latch and flight
+    // geometry survive route swaps without recomposing the shell. Opening
+    // Settings disposes the pager shell (including Home's LazyListState), so
+    // it remounts Home at the top; reset the latch/flight at the same time so
+    // the first frame back never shows a stale collapsed bar or duplicate
+    // flying avatar over the fresh Home hero.
     val avatarFlight = remember { HomeAvatarFlightState() }
-    var homeTitleCollapsed by remember { mutableStateOf(false) }
+    val homeTitleCollapsed = remember { mutableStateOf(false) }
 
     val displayName = profile?.name?.takeIf { it.isNotBlank() } ?: username
+
+    val openSettings = {
+        homeTitleCollapsed.value = false
+        avatarFlight.progressSource = null
+        avatarFlight.startCenter = null
+        showSettings = true
+    }
 
     if (showSettings) {
         BackHandler { showSettings = false }
@@ -241,47 +257,17 @@ fun BlinkApp(
         }
         val homeSettled = selectedTab == BlinkTab.Home && pagerSettledOnHome
         val onHome = selectedTab == BlinkTab.Home
-        val homeAvatarProgress = if (onHome) {
-            avatarFlight.progress.coerceIn(0f, 1f)
-        } else {
-            0f
-        }
-        val overlayAvailable = homeSettled &&
-            avatarFlight.active &&
-            avatarFlight.startCenter != null
-        val showHomeOverlay = overlayAvailable &&
-            homeAvatarProgress > 0.01f &&
-            homeAvatarProgress < 0.99f
-        val showTopBarAvatar = !onHome ||
-            homeAvatarProgress >= 0.99f ||
-            (homeAvatarProgress > 0.01f && !overlayAvailable)
-        // Hysteresis keeps the title from jittering when slow scrolling wavers
-        // around the collapse boundary; the visual change itself is a short
-        // time-based tween so it never lingers half-faded during a slow scroll.
-        LaunchedEffect(onHome, homeAvatarProgress) {
-            if (!onHome) return@LaunchedEffect
-            if (homeAvatarProgress >= 0.5f) {
-                homeTitleCollapsed = true
-            } else if (homeAvatarProgress <= 0.3f) {
-                homeTitleCollapsed = false
-            }
-        }
-        val titleTarget = if (!onHome || homeTitleCollapsed) 1f else 0f
-        val topBarTitleProgress by animateFloatAsState(
-            targetValue = titleTarget,
-            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
-            label = "homeTopBarTitle",
+
+        // Switches between AmriGO+gear and name+avatar only when Home is
+        // collapsed past the hysteresis thresholds; there is no alpha tween,
+        // so slow scrolling or wobbling around the boundary never ghosts the
+        // fixed bar. The avatar itself is handed off continuously by the
+        // flight overlay below.
+        HomeTitleLatchSync(
+            flight = avatarFlight,
+            onHome = onHome,
+            collapsedState = homeTitleCollapsed,
         )
-        val gearAlpha = (1f - topBarTitleProgress / 0.5f).coerceIn(0f, 1f)
-        // Leaving Home hides the flight overlay, but keeps the last Home scroll
-        // progress so returning to Home shows the correct top-bar state at once
-        // instead of waiting for the pager animation to finish.
-        SideEffect {
-            if (!homeSettled) {
-                avatarFlight.active = false
-                avatarFlight.startCenter = null
-            }
-        }
 
         // Tab clicks/deep links drive the pager; stopped swipes reconcile back.
         LaunchedEffect(selectedTab) {
@@ -329,12 +315,12 @@ fun BlinkApp(
                 AmriGoTopBar(
                     name = displayName,
                     photo = photo,
-                    showAvatar = showTopBarAvatar,
-                    titleProgress = topBarTitleProgress,
-                    gearAlpha = gearAlpha,
-                    gearInsetDp = (1f - topBarTitleProgress) * 48f,
+                    onHome = onHome,
+                    homeSettled = homeSettled,
+                    collapsedState = homeTitleCollapsed,
+                    flight = avatarFlight,
                     onOpenProfile = { showProfileSheet = true },
-                    onOpenSettings = { showSettings = true },
+                    onOpenSettings = openSettings,
                     onAvatarPositioned = { center ->
                         if (topBarAvatarCenter != center) topBarAvatarCenter = center
                     },
@@ -397,16 +383,15 @@ fun BlinkApp(
                 }
             }
 
-            if (showHomeOverlay) {
-                HomeFlyingAvatar(
-                    flight = avatarFlight,
-                    endCenter = topBarAvatarCenter,
-                    photo = photo,
-                    name = displayName,
-                    onOpenProfile = { showProfileSheet = true },
-                    modifier = Modifier.align(Alignment.TopStart),
-                )
-            }
+            HomeFlyingAvatarHost(
+                flight = avatarFlight,
+                onHome = homeSettled,
+                endCenter = topBarAvatarCenter,
+                photo = photo,
+                name = displayName,
+                onOpenProfile = { showProfileSheet = true },
+                modifier = Modifier.align(Alignment.TopStart),
+            )
 
             BlinkTabBar(
                 selected = selectedTab,
@@ -430,7 +415,7 @@ fun BlinkApp(
             onDismiss = { showProfileSheet = false },
             onOpenSettings = {
                 showProfileSheet = false
-                showSettings = true
+                openSettings()
             },
             onLogout = {
                 showProfileSheet = false
@@ -440,25 +425,103 @@ fun BlinkApp(
     }
 }
 
+/**
+ * Hysteresis bounds for Home's top-bar collapse, measured as the scroll
+ * progress of the hero avatar's flight. The bar swaps early (about halfway
+ * along the flight) so the settings gear is gone long before the flying avatar
+ * reaches the top-right corner, and returns only once the avatar has traveled
+ * back well below the bar. The wide dead band keeps a finger wobbling around
+ * the midpoint from flickering the title between "AmriGO" and the name.
+ */
+private const val HomeCollapseEnter = 0.5f
+private const val HomeCollapseExit = 0.3f
+
+/**
+ * Pure hysteresis step for the Home top-bar latch. Progress has to cross the
+ * far side of the dead band before the bar changes identity, so a finger
+ * wobbling around the collapse point toggles the bar at most once instead of
+ * flickering between "AmriGO" and the student name.
+ */
+internal fun nextHomeTitleCollapsed(current: Boolean, progress: Float): Boolean =
+    when {
+        progress >= HomeCollapseEnter -> true
+        progress <= HomeCollapseExit -> false
+        else -> current
+    }
+
+/**
+ * Drives Home's discrete top-bar latch from the live scroll progress. Only
+ * threshold crossings change state; there is no alpha animation, so the bar
+ * stays fully opaque and never lingers in a half-faded ghost during slow or
+ * wavering scrolls.
+ */
 @Composable
-private fun HomeFlyingAvatar(
+private fun HomeTitleLatchSync(
     flight: HomeAvatarFlightState,
+    onHome: Boolean,
+    collapsedState: MutableState<Boolean>,
+) {
+    LaunchedEffect(flight, onHome) {
+        if (!onHome) return@LaunchedEffect
+        snapshotFlow { flight.progress }.collect { progress ->
+            val next = nextHomeTitleCollapsed(collapsedState.value, progress)
+            if (next != collapsedState.value) collapsedState.value = next
+        }
+    }
+}
+
+/**
+ * Hosts Home's flying avatar overlay while the pager is parked on Home. The
+ * overlay owns the avatar from the first scrolled pixel until it rests in the
+ * top-bar corner, so there is no handoff gap between the hero, the flight,
+ * and the top-bar avatar.
+ */
+@Composable
+private fun HomeFlyingAvatarHost(
+    flight: HomeAvatarFlightState,
+    onHome: Boolean,
     endCenter: Offset?,
     photo: ByteArray?,
     name: String,
     onOpenProfile: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val start = flight.startCenter
-    if (!flight.active || start == null || endCenter == null) return
-    val progress = flight.progress
-    if (progress <= 0.01f) return
+    val visible by remember(flight, onHome, endCenter) {
+        derivedStateOf {
+            onHome &&
+                endCenter != null &&
+                flight.startCenter != null &&
+                flight.progress > 0.005f
+        }
+    }
+    if (visible && endCenter != null) {
+        HomeFlyingAvatar(
+            flight = flight,
+            endCenter = endCenter,
+            photo = photo,
+            name = name,
+            onOpenProfile = onOpenProfile,
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
+private fun HomeFlyingAvatar(
+    flight: HomeAvatarFlightState,
+    endCenter: Offset,
+    photo: ByteArray?,
+    name: String,
+    onOpenProfile: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val start = flight.startCenter ?: return
     val density = LocalDensity.current
     val avatarSizePx = with(density) { 96.dp.toPx() }
     Box(
         modifier = modifier
             .offset {
-                val p = flight.progress
+                val p = flight.progress.coerceIn(0f, 1f)
                 val startX = start.x
                 val startY = start.y
                 val centerX = startX + (endCenter.x - startX) * p
@@ -470,7 +533,7 @@ private fun HomeFlyingAvatar(
             }
             .size(96.dp)
             .graphicsLayer {
-                val progress = flight.progress
+                val progress = flight.progress.coerceIn(0f, 1f)
                 val scale = 1f + (36f / 96f - 1f) * progress
                 scaleX = scale
                 scaleY = scale
@@ -487,16 +550,28 @@ private fun HomeFlyingAvatar(
 private fun AmriGoTopBar(
     name: String,
     photo: ByteArray?,
-    showAvatar: Boolean,
-    titleProgress: Float,
-    gearAlpha: Float,
-    gearInsetDp: Float,
+    onHome: Boolean,
+    homeSettled: Boolean,
+    collapsedState: State<Boolean>,
+    flight: HomeAvatarFlightState,
     onOpenProfile: () -> Unit,
     onOpenSettings: () -> Unit,
     onAvatarPositioned: (Offset) -> Unit,
 ) {
-    val brandAlpha = (1f - titleProgress / 0.45f).coerceIn(0f, 1f)
-    val nameAlpha = ((titleProgress - 0.45f) / 0.55f).coerceIn(0f, 1f)
+    // Hard cut between the two bar identities: AmriGO + gear while Home is
+    // open at the top, student name + avatar once collapsed or on other tabs.
+    val collapsed = !onHome || collapsedState.value
+    // While Home is settled with a measured hero start, the flight overlay
+    // renders the avatar everywhere from the hero to the top-bar corner.
+    val showAvatar by remember(onHome, homeSettled, collapsedState, flight) {
+        derivedStateOf {
+            when {
+                !onHome -> true
+                homeSettled && flight.startCenter != null -> false
+                else -> collapsedState.value
+            }
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -517,27 +592,22 @@ private fun AmriGoTopBar(
                 modifier = Modifier.size(28.dp),
             )
             Box(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "AmriGO",
-                    style = AmriGoType.Wordmark,
-                    color = AmriGo.OnSurface,
-                    maxLines = 1,
-                    modifier = Modifier.graphicsLayer {
-                        alpha = brandAlpha
-                        translationY = -titleProgress * 10.dp.toPx()
-                    },
-                )
-                Text(
-                    text = name,
-                    style = AmriGoType.Wordmark,
-                    color = AmriGo.OnSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.graphicsLayer {
-                        alpha = nameAlpha
-                        translationY = (1f - titleProgress) * 10.dp.toPx()
-                    },
-                )
+                if (collapsed) {
+                    Text(
+                        text = name,
+                        style = AmriGoType.Wordmark,
+                        color = AmriGo.OnSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Text(
+                        text = "AmriGO",
+                        style = AmriGoType.Wordmark,
+                        color = AmriGo.OnSurface,
+                        maxLines = 1,
+                    )
+                }
             }
         }
         Box(
@@ -545,18 +615,11 @@ private fun AmriGoTopBar(
                 .width(88.dp)
                 .height(40.dp),
         ) {
-            if (gearAlpha > 0.01f) {
+            if (!collapsed) {
                 Box(
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .offset(x = gearInsetDp.dp)
+                        .align(Alignment.CenterEnd)
                         .size(40.dp)
-                        .graphicsLayer {
-                            alpha = gearAlpha
-                            val scale = 0.7f + 0.3f * gearAlpha
-                            scaleX = scale
-                            scaleY = scale
-                        }
                         .clip(CircleShape)
                         .clickable(role = Role.Button, onClick = onOpenSettings)
                         .semantics { contentDescription = "Open settings" },
