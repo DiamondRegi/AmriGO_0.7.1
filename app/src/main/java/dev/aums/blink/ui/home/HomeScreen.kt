@@ -259,6 +259,7 @@ fun HomeScreen(
                         HeroBlock(
                             greeting = greeting,
                             name = displayName,
+                            animateName = state.profile?.name?.isNotBlank() == true,
                             rollNumber = state.profile?.rollNumber.orEmpty(),
                             branch = ProgramBranchFormatter.format(
                                 state.profile?.programBranch.orEmpty(),
@@ -378,6 +379,7 @@ fun HomeScreen(
 private fun HeroBlock(
     greeting: String,
     name: String,
+    animateName: Boolean,
     rollNumber: String,
     branch: String,
     semester: String?,
@@ -402,8 +404,9 @@ private fun HeroBlock(
                     style = AmriGoType.BodySmall,
                     color = AmriGo.OnSurfaceVariant,
                 )
-                Text(
-                    text = name,
+                UsernameDecodeText(
+                    name = name,
+                    animate = animateName,
                     style = AmriGoType.Display,
                     color = AmriGo.OnSurface,
                 )

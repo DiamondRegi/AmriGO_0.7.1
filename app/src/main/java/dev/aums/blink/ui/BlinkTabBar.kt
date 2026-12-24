@@ -42,6 +42,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +52,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
+import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.blur.HazeBlurStyle
+import dev.chrisbanes.haze.blur.HazeColorEffect
+import dev.chrisbanes.haze.blur.hazeBlur
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -132,6 +138,7 @@ internal class TabBarShrinkState(private val thresholdPx: Float) {
 @Composable
 internal fun BlinkTabBar(
     selected: BlinkTab,
+    hazeState: HazeState,
     position: () -> Float,
     isScrollInProgress: () -> Boolean,
     compact: Boolean,
@@ -163,11 +170,27 @@ internal fun BlinkTabBar(
         label = "tabBarShadow",
     )
     val trackShape = RoundedCornerShape(50)
-    val glassFill = remember {
-        Brush.linearGradient(
+    val glassStyle = remember {
+        HazeBlurStyle {
+            blurRadius(22.dp)
+            noiseFactor(0.06f)
+            backgroundColor(Color.Transparent)
+            colorEffects(
+                listOf(
+                    HazeColorEffect.tint(AmriGo.SurfaceRaised.copy(alpha = 0.72f)),
+                ),
+            )
+            fallbackColorEffect(
+                HazeColorEffect.tint(AmriGo.SurfaceRaised.copy(alpha = 0.92f)),
+            )
+        }
+    }
+    val glassSheen = remember {
+        Brush.verticalGradient(
             colors = listOf(
-                AmriGo.SurfaceRaised.copy(alpha = 0.95f),
-                AmriGo.SurfaceRaised.copy(alpha = 0.88f),
+                Color.White.copy(alpha = 0.075f),
+                Color.White.copy(alpha = 0.02f),
+                Color.Transparent,
             ),
         )
     }
@@ -229,7 +252,9 @@ internal fun BlinkTabBar(
             )
             .height(barHeight),
     ) {
-        // Frosted glass track: translucent raised gradient + hairline border.
+        // Frosted glass track: live backdrop blur through the capsule, a
+        // restrained top sheen, and the hairline rim. The parent clip keeps
+        // the blur and highlight inside the rounded shape while it resizes.
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -238,10 +263,23 @@ internal fun BlinkTabBar(
                     shape = trackShape,
                     clip = false,
                 )
-                .clip(trackShape)
-                .background(glassFill)
-                .border(width = 1.dp, brush = glassBorder, shape = trackShape),
-        )
+                .clip(trackShape),
+        ) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .hazeBlur(
+                        input = HazeInput.Sources(hazeState),
+                        style = glassStyle,
+                    ),
+            )
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(glassSheen)
+                    .border(width = 1.dp, brush = glassBorder, shape = trackShape),
+            )
+        }
 
         // Sliding pill indicator behind the tabs.
         Canvas(modifier = Modifier.matchParentSize()) {

@@ -79,8 +79,12 @@ import dev.aums.blink.R
 import dev.aums.blink.data.profile.ProgramBranchFormatter
 import dev.aums.blink.data.profile.StudentProfile
 import dev.aums.blink.ui.components.StudentAvatar
+import dev.aums.blink.ui.home.LocalUsernameDecodeState
+import dev.aums.blink.ui.home.rememberUsernameDecodeState
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.collect
 import kotlin.math.roundToInt
 
@@ -193,6 +197,7 @@ fun BlinkApp(
     // flying avatar over the fresh Home hero.
     val avatarFlight = remember { HomeAvatarFlightState() }
     val homeTitleCollapsed = remember { mutableStateOf(false) }
+    val usernameDecodeState = rememberUsernameDecodeState()
 
     val displayName = profile?.name?.takeIf { it.isNotBlank() } ?: username
 
@@ -220,6 +225,7 @@ fun BlinkApp(
             initialPage = selectedTab.ordinal,
             pageCount = { BlinkTab.entries.size },
         )
+        val hazeState = rememberHazeState()
         var pendingProgrammaticPage by remember { mutableStateOf<Int?>(null) }
 
         val density = LocalDensity.current
@@ -330,12 +336,14 @@ fun BlinkApp(
                     LocalBlinkTopBarAvatarCenter provides topBarAvatarCenter,
                     LocalHomeAvatarFlight provides avatarFlight,
                     LocalBlinkHomeSettled provides homeSettled,
+                    LocalUsernameDecodeState provides usernameDecodeState,
                 ) {
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f)
+                            .hazeSource(hazeState)
                             .nestedScroll(nestedScrollConnection),
                     ) { page ->
                         val tab = BlinkTab.entries[page]
@@ -395,6 +403,7 @@ fun BlinkApp(
 
             BlinkTabBar(
                 selected = selectedTab,
+                hazeState = hazeState,
                 position = {
                     pagerState.currentPage + pagerState.currentPageOffsetFraction
                 },

@@ -2,6 +2,12 @@ package dev.aums.blink.ui.marks
 
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -53,12 +59,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -94,6 +107,9 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 
 /*
  * Marks & Grades in the AmriGO visual language.
@@ -244,6 +260,68 @@ private fun SectionSwitcher(
     onSelect: (MarksSection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val sections = MarksSection.entries
+    val selectedIndex = selected.ordinal
+    val leftEdge = remember { Animatable(LiquidSegmentedMotion.leftTarget(selectedIndex)) }
+    val rightEdge = remember { Animatable(LiquidSegmentedMotion.rightTarget(selectedIndex)) }
+    val highlight = remember { Animatable(LiquidSegmentedMotion.highlightTarget(selectedIndex)) }
+    var previousTarget by remember { mutableIntStateOf(selectedIndex) }
+
+    LaunchedEffect(selectedIndex) {
+        val travel = LiquidSegmentedMotion.travel(previousTarget, selectedIndex)
+        previousTarget = selectedIndex
+        if (travel == LiquidTravel.None) return@LaunchedEffect
+
+        val targetLeft = LiquidSegmentedMotion.leftTarget(selectedIndex)
+        val targetRight = LiquidSegmentedMotion.rightTarget(selectedIndex)
+        val targetHighlight = LiquidSegmentedMotion.highlightTarget(selectedIndex)
+        val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        if (scale == 0f) {
+            leftEdge.snapTo(targetLeft)
+            rightEdge.snapTo(targetRight)
+            highlight.snapTo(targetHighlight)
+            return@LaunchedEffect
+        }
+
+        val leftSpec = LiquidSegmentedMotion.springFor(
+            travel = travel,
+            leading = travel == LiquidTravel.Left,
+        )
+        val rightSpec = LiquidSegmentedMotion.springFor(
+            travel = travel,
+            leading = travel == LiquidTravel.Right,
+        )
+        coroutineScope {
+            launch {
+                leftEdge.animateTo(
+                    targetValue = targetLeft,
+                    animationSpec = spring(
+                        dampingRatio = leftSpec.dampingRatio,
+                        stiffness = leftSpec.stiffness,
+                    ),
+                )
+            }
+            launch {
+                rightEdge.animateTo(
+                    targetValue = targetRight,
+                    animationSpec = spring(
+                        dampingRatio = rightSpec.dampingRatio,
+                        stiffness = rightSpec.stiffness,
+                    ),
+                )
+            }
+            launch {
+                highlight.animateTo(
+                    targetValue = targetHighlight,
+                    animationSpec = spring(
+                        dampingRatio = LiquidSegmentedMotion.HIGHLIGHT_DAMPING,
+                        stiffness = LiquidSegmentedMotion.HIGHLIGHT_STIFFNESS,
+                    ),
+                )
+            }
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -264,51 +342,117 @@ private fun SectionSwitcher(
             contentColor = AmriGo.OnSurface,
             border = BorderStroke(1.dp, AmriGo.Outline),
         ) {
-            Row(modifier = Modifier.padding(4.dp)) {
-                MarksSection.entries.forEach { section ->
-                    val isSelected = section == selected
-                    val label = when (section) {
-                        MarksSection.MARKS -> "Marks"
-                        MarksSection.GRADES -> "Grades"
-                    }
-                    val icon: ImageVector = when (section) {
-                        MarksSection.MARKS -> Icons.AutoMirrored.Filled.List
-                        MarksSection.GRADES -> Icons.Filled.Star
-                    }
-                    Surface(
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 40.dp)
-                            .clip(PillShape)
-                            .selectable(
-                                selected = isSelected,
-                                role = Role.Tab,
-                                onClick = { onSelect(section) },
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp)
+                    .height(40.dp),
+            ) {
+                Canvas(modifier = Modifier.matchParentSize()) {
+                    val count = sections.size
+                    if (count == 0 || size.width <= 0f || size.height <= 0f) return@Canvas
+                    val segmentWidth = size.width / count
+                    val left = (leftEdge.value * segmentWidth).coerceIn(0f, size.width)
+                    val right = (rightEdge.value * segmentWidth).coerceIn(0f, size.width)
+                    if (right <= left) return@Canvas
+
+                    val width = right - left
+                    val widthSegments = LiquidSegmentedMotion.widthInSegments(
+                        leftEdge = leftEdge.value,
+                        rightEdge = rightEdge.value,
+                    )
+                    val height = size.height * LiquidSegmentedMotion.verticalScale(widthSegments)
+                    val top = (size.height - height) / 2f
+                    val radius = CornerRadius(height / 2f, height / 2f)
+                    drawRoundRect(
+                        color = AmriGo.Primary,
+                        topLeft = Offset(left, top),
+                        size = Size(width, height),
+                        cornerRadius = radius,
+                    )
+
+                    // The sheen trails the capsule center slightly, so the
+                    // liquid reads as a soft volume rather than a flat label.
+                    val highlightX = (highlight.value * segmentWidth).coerceIn(left, right)
+                    drawRoundRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(alpha = 0.20f),
+                                Color.White.copy(alpha = 0.04f),
+                                Color.Transparent,
                             ),
-                        shape = PillShape,
-                        color = if (isSelected) AmriGo.Primary else Color.Transparent,
-                        contentColor = if (isSelected) {
-                            AmriGo.OnPrimary
-                        } else {
-                            AmriGo.OnSurfaceVariant
-                        },
-                        border = null,
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
+                            center = Offset(highlightX, top + height * 0.30f),
+                            radius = maxOf(width * 1.05f, height * 3f),
+                        ),
+                        topLeft = Offset(left, top),
+                        size = Size(width, height),
+                        cornerRadius = radius,
+                    )
+                }
+
+                Row(modifier = Modifier.matchParentSize()) {
+                    sections.forEach { section ->
+                        val isSelected = section == selected
+                        val label = when (section) {
+                            MarksSection.MARKS -> "Marks"
+                            MarksSection.GRADES -> "Grades"
+                        }
+                        val icon: ImageVector = when (section) {
+                            MarksSection.MARKS -> Icons.AutoMirrored.Filled.List
+                            MarksSection.GRADES -> Icons.Filled.Star
+                        }
+                        val contentColor by animateColorAsState(
+                            targetValue = if (isSelected) {
+                                AmriGo.OnPrimary
+                            } else {
+                                AmriGo.OnSurfaceVariant
+                            },
+                            animationSpec = tween(durationMillis = 160),
+                            label = "sectionContentColor",
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (isSelected) 1.08f else 1f,
+                            animationSpec = spring(
+                                dampingRatio = 0.42f,
+                                stiffness = 420f,
+                            ),
+                            label = "sectionIconScale",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(PillShape)
+                                .selectable(
+                                    selected = isSelected,
+                                    role = Role.Tab,
+                                    onClick = { onSelect(section) },
+                                ),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = label,
-                                style = AmriGoType.Label,
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = contentColor,
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        },
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = label,
+                                    style = AmriGoType.Label,
+                                    color = contentColor,
+                                )
+                            }
                         }
                     }
                 }
