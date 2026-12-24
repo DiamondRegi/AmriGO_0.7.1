@@ -1,6 +1,9 @@
 package dev.aums.blink.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -177,6 +180,11 @@ fun BlinkApp(
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showProfileSheet by rememberSaveable { mutableStateOf(false) }
 
+    // Hoisted above the settings branch so Home's scroll collapse state survives
+    // a trip into Settings and back without a stale top-bar frame.
+    val avatarFlight = remember { HomeAvatarFlightState() }
+    var homeTitleCollapsed by remember { mutableStateOf(false) }
+
     val displayName = profile?.name?.takeIf { it.isNotBlank() } ?: username
 
     if (showSettings) {
@@ -224,7 +232,6 @@ fun BlinkApp(
         val tabBarBottomInset = blinkTabBarBottomInset(navBarBottom)
         val compact = compactState.value
         var topBarAvatarCenter by remember { mutableStateOf<Offset?>(null) }
-        val avatarFlight = remember { HomeAvatarFlightState() }
         val pagerSettledOnHome by remember(pagerState) {
             derivedStateOf {
                 pagerState.settledPage == BlinkTab.Home.ordinal &&
@@ -248,16 +255,24 @@ fun BlinkApp(
         val showTopBarAvatar = !onHome ||
             homeAvatarProgress >= 0.99f ||
             (homeAvatarProgress > 0.01f && !overlayAvailable)
-        val topBarTitleProgress = if (onHome) {
-            ((homeAvatarProgress - 0.2f) / 0.55f).coerceIn(0f, 1f)
-        } else {
-            1f
+        // Hysteresis keeps the title from jittering when slow scrolling wavers
+        // around the collapse boundary; the visual change itself is a short
+        // time-based tween so it never lingers half-faded during a slow scroll.
+        LaunchedEffect(onHome, homeAvatarProgress) {
+            if (!onHome) return@LaunchedEffect
+            if (homeAvatarProgress >= 0.5f) {
+                homeTitleCollapsed = true
+            } else if (homeAvatarProgress <= 0.3f) {
+                homeTitleCollapsed = false
+            }
         }
-        val gearAlpha = if (onHome) {
-            (1f - (homeAvatarProgress - 0.35f) / 0.35f).coerceIn(0f, 1f)
-        } else {
-            0f
-        }
+        val titleTarget = if (!onHome || homeTitleCollapsed) 1f else 0f
+        val topBarTitleProgress by animateFloatAsState(
+            targetValue = titleTarget,
+            animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+            label = "homeTopBarTitle",
+        )
+        val gearAlpha = (1f - topBarTitleProgress / 0.5f).coerceIn(0f, 1f)
         // Leaving Home hides the flight overlay, but keeps the last Home scroll
         // progress so returning to Home shows the correct top-bar state at once
         // instead of waiting for the pager animation to finish.
@@ -317,7 +332,7 @@ fun BlinkApp(
                     showAvatar = showTopBarAvatar,
                     titleProgress = topBarTitleProgress,
                     gearAlpha = gearAlpha,
-                    gearInsetDp = (1f - homeAvatarProgress) * 48f,
+                    gearInsetDp = (1f - topBarTitleProgress) * 48f,
                     onOpenProfile = { showProfileSheet = true },
                     onOpenSettings = { showSettings = true },
                     onAvatarPositioned = { center ->
