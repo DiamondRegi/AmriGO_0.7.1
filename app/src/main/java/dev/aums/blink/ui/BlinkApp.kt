@@ -188,7 +188,7 @@ fun BlinkApp(
         val navBarBottom = WindowInsets.navigationBars
             .asPaddingValues()
             .calculateBottomPadding()
-        val tabBarBottomInset = navBarBottom + BlinkTabBarBottomClearance
+        val tabBarBottomInset = blinkTabBarBottomInset(navBarBottom)
         val compact = compactState.value
 
         // Tab clicks/deep links drive the pager; stopped swipes reconcile back.
@@ -285,6 +285,10 @@ fun BlinkApp(
 
             BlinkTabBar(
                 selected = selectedTab,
+                position = {
+                    pagerState.currentPage + pagerState.currentPageOffsetFraction
+                },
+                isScrollInProgress = { pagerState.isScrollInProgress },
                 compact = compact,
                 onSelect = { tab -> selectedTab = tab },
                 modifier = Modifier.align(Alignment.BottomCenter),
