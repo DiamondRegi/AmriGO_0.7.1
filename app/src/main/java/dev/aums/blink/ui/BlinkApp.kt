@@ -43,6 +43,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -224,9 +225,14 @@ fun BlinkApp(
         val compact = compactState.value
         var topBarAvatarCenter by remember { mutableStateOf<Offset?>(null) }
         val avatarFlight = remember { HomeAvatarFlightState() }
-        val homeSettled = selectedTab == BlinkTab.Home &&
-            !pagerState.isScrollInProgress &&
-            pagerState.settledPage == BlinkTab.Home.ordinal
+        val pagerSettledOnHome by remember(pagerState) {
+            derivedStateOf {
+                pagerState.settledPage == BlinkTab.Home.ordinal &&
+                    pagerState.currentPage == BlinkTab.Home.ordinal &&
+                    pagerState.currentPageOffsetFraction == 0f
+            }
+        }
+        val homeSettled = selectedTab == BlinkTab.Home && pagerSettledOnHome
         val onHome = selectedTab == BlinkTab.Home
         val homeAvatarProgress = if (onHome) {
             avatarFlight.progress.coerceIn(0f, 1f)
@@ -252,12 +258,13 @@ fun BlinkApp(
         } else {
             0f
         }
-        // Leaving Home must not leave stale flight geometry behind for the next visit.
+        // Leaving Home hides the flight overlay, but keeps the last Home scroll
+        // progress so returning to Home shows the correct top-bar state at once
+        // instead of waiting for the pager animation to finish.
         SideEffect {
             if (!homeSettled) {
                 avatarFlight.active = false
                 avatarFlight.startCenter = null
-                avatarFlight.progress = 0f
             }
         }
 

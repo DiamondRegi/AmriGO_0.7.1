@@ -200,15 +200,21 @@ fun HomeScreen(
 
     val collapse = collapseProgress
     SideEffect {
-        avatarFlight?.active = homeSettled
-        avatarFlight?.startCenter = if (homeSettled) heroAvatarCenter else null
-        avatarFlight?.progress = collapse
+        if (homeSettled) {
+            avatarFlight?.active = true
+            avatarFlight?.startCenter = heroAvatarCenter
+            avatarFlight?.progress = collapse
+        } else {
+            // Keep the last published progress: it describes Home's saved scroll
+            // position and is used by the top bar while the pager animates.
+            avatarFlight?.active = false
+            avatarFlight?.startCenter = null
+        }
     }
     DisposableEffect(Unit) {
         onDispose {
             avatarFlight?.active = false
             avatarFlight?.startCenter = null
-            avatarFlight?.progress = 0f
         }
     }
 
