@@ -19,8 +19,8 @@ class GradeCalculatorTest {
         )
 
     @Test
-    fun expectedSgpa_usesEqualWeightLetterMapping() {
-        val result = GradeCalculator.expectedSgpa(
+    fun weightedSgpa_usesEqualWeightLetterMapping() {
+        val result = GradeCalculator.weightedSgpa(
             listOf(
                 entry("A", "O"),
                 entry("B", "A+"),
@@ -42,8 +42,8 @@ class GradeCalculatorTest {
     }
 
     @Test
-    fun expectedSgpa_countsBacklogsAsZeroAndPasses() {
-        val result = GradeCalculator.expectedSgpa(
+    fun weightedSgpa_countsBacklogsAsZeroAndPasses() {
+        val result = GradeCalculator.weightedSgpa(
             listOf(
                 entry("A", "A+"),
                 entry("B", "A"),
@@ -59,20 +59,103 @@ class GradeCalculatorTest {
     }
 
     @Test
-    fun expectedSgpa_treatsRaAsBacklogAndNormalizesCase() {
+    fun weightedSgpa_treatsRaAsBacklogAndNormalizesCase() {
         assertTrue(GradeCalculator.isBacklog(" ra "))
         assertTrue(GradeCalculator.isBacklog("F"))
         assertFalse(GradeCalculator.isBacklog("A+"))
         assertEquals(10.0, GradeCalculator.pointsFor(" o ")!!, 0.0)
-        val result = GradeCalculator.expectedSgpa(listOf(entry("A", "O"), entry("B", "ra")))!!
+        val result = GradeCalculator.weightedSgpa(listOf(entry("A", "O"), entry("B", "ra")))!!
         assertEquals(5.0, result.value, 0.0001)
         assertEquals(1, result.backlogCount)
     }
 
+
     @Test
-    fun expectedSgpa_returnsNullWithoutRecognizedGrades() {
-        assertNull(GradeCalculator.expectedSgpa(emptyList()))
-        assertNull(GradeCalculator.expectedSgpa(listOf(entry("A", "W"))))
+    fun weightedSgpa_weightsCatalogCreditsAndAssumesThreeForUnknownCodes() {
+        val result = GradeCalculator.weightedSgpa(
+            listOf(
+                entry("26AIE101", "O"),
+                entry("26AIE102", "A"),
+                entry("99XYZ999", "B"),
+            ),
+        )!!
+        // (10*4 + 8*3 + 6*3) / (4+3+3) = 82 / 10 = 8.20
+        assertEquals(8.2, result.value, 0.0001)
+        assertEquals("8.20", result.formatted)
+        assertEquals("A", result.letter)
+        assertEquals(10, result.totalCredits)
+        assertEquals(3, result.gradedCount)
+        assertEquals(listOf("99XYZ999"), result.assumedCodes)
+        assertTrue(result.hasAssumedCredits)
+    }
+
+    @Test
+    fun weightedSgpa_excludesCatalogPfAndLiveInLabsFromWeightedTotal() {
+        val pf = GradeCalculator.creditFor(entry("23LSE201", "O"))
+        assertTrue(pf.locked)
+        assertTrue(pf.excludedReason != null)
+        assertFalse(pf.counted)
+        val lab = GradeCalculator.creditFor(entry("23LIV390", "P"))
+        assertTrue(lab.locked)
+        assertEquals("Live-in-Labs", lab.excludedReason)
+
+        val result = GradeCalculator.weightedSgpa(
+            listOf(
+                entry("23LSE201", "O"),
+                entry("23LIV390", "P"),
+                entry("26AIE101", "A"),
+            ),
+        )!!
+        assertEquals(8.0, result.value, 0.0001)
+        assertEquals(4, result.totalCredits)
+        assertEquals(1, result.gradedCount)
+        assertEquals(0, result.backlogCount)
+    }
+
+    @Test
+    fun weightedSgpa_appliesCreditOverrides() {
+        val entries = listOf(
+            entry("26AIE101", "O"),
+            entry("26AIE102", "A"),
+        )
+        val zeroed = GradeCalculator.weightedSgpa(entries, mapOf("26AIE101" to 0))!!
+        assertEquals(8.0, zeroed.value, 0.0001)
+        assertEquals(3, zeroed.totalCredits)
+        assertEquals(1, zeroed.gradedCount)
+
+        val custom = GradeCalculator.weightedSgpa(entries, mapOf("26AIE101" to 2))!!
+        // (10*2 + 8*3) / 5 = 44 / 5 = 8.80
+        assertEquals(8.8, custom.value, 0.0001)
+        assertEquals(5, custom.totalCredits)
+
+        val unknown = GradeCalculator.weightedSgpa(
+            listOf(entry("99XYZ999", "B")),
+            mapOf("99XYZ999" to 4),
+        )!!
+        assertEquals(6.0, unknown.value, 0.0001)
+        assertEquals(4, unknown.totalCredits)
+        assertFalse(unknown.hasAssumedCredits)
+    }
+
+    @Test
+    fun weightedSgpa_backlogCreditsStayInTheDenominator() {
+        val result = GradeCalculator.weightedSgpa(
+            listOf(
+                entry("26AIE101", "O"),
+                entry("26AIE102", "F"),
+            ),
+        )!!
+        // (10*4 + 0*3) / 7 = 5.714...
+        assertEquals(40.0 / 7.0, result.value, 0.0001)
+        assertEquals(7, result.totalCredits)
+        assertEquals(1, result.backlogCount)
+        assertEquals(1, result.passedCount)
+    }
+
+    @Test
+    fun weightedSgpa_returnsNullWithoutRecognizedGrades() {
+        assertNull(GradeCalculator.weightedSgpa(emptyList()))
+        assertNull(GradeCalculator.weightedSgpa(listOf(entry("A", "W"))))
     }
 
     @Test

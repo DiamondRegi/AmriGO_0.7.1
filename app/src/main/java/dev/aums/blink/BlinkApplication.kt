@@ -9,6 +9,7 @@ import dev.aums.blink.data.cache.BlinkDatabase
 import dev.aums.blink.data.cache.GradesCache
 import dev.aums.blink.data.cache.MarksCache
 import dev.aums.blink.data.cache.SitesCache
+import dev.aums.blink.data.grades.CreditOverrideStore
 import dev.aums.blink.data.grades.GradesApi
 import dev.aums.blink.data.grades.GradesRepository
 import dev.aums.blink.data.marks.MarksApi
@@ -57,6 +58,11 @@ class BlinkApplication : Application() {
      */
     val siteDownloadStore: SiteDownloadStore by lazy {
         SiteDownloadStore(this)
+    }
+
+    /** Course-credit overrides for the weighted SGPA estimate. */
+    val creditOverrideStore: CreditOverrideStore by lazy {
+        CreditOverrideStore(this)
     }
 
     val authRepository: AuthRepository by lazy {

@@ -31,7 +31,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedGradeEntryEntity::class,
         CachedFeedSeenEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class BlinkDatabase : RoomDatabase() {
@@ -290,6 +290,18 @@ abstract class BlinkDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the official CGPA/SGPA columns to cached View Grades reports.
+         * Existing attendance, marks, profile, photo, Sites, and Home data are
+         * untouched; older cached reports simply read null official values.
+         */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `grades_reports` ADD COLUMN `official_cgpa` REAL")
+                db.execSQL("ALTER TABLE `grades_reports` ADD COLUMN `official_sgpa` REAL")
+            }
+        }
+
         fun create(context: Context): BlinkDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -303,6 +315,7 @@ abstract class BlinkDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
+                    MIGRATION_7_8,
                 )
                 .build()
     }

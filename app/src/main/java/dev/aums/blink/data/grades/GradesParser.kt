@@ -38,9 +38,16 @@ object GradesParser {
             normalize(document.body()?.text().orEmpty()).contains("result not published", ignoreCase = true)
 
         val container = gradesContainer
+        val officialCgpa = parseOfficialCgpa(document)
         if (container == null) {
             return if (pageSaysNoData) {
-                emptyReport(semesterId, semesterLabel, status, fetchedAt)
+                emptyReport(
+                    semesterId = semesterId,
+                    semesterLabel = semesterLabel,
+                    status = status,
+                    fetchedAt = fetchedAt,
+                    officialCgpa = officialCgpa,
+                )
             } else {
                 null
             }
@@ -52,7 +59,13 @@ object GradesParser {
         if (headerRow == null) {
             val containerSaysNoData = isNoDataText(container.text())
             return if (pageSaysNoData || containerSaysNoData) {
-                emptyReport(semesterId, semesterLabel, status, fetchedAt)
+                emptyReport(
+                    semesterId = semesterId,
+                    semesterLabel = semesterLabel,
+                    status = status,
+                    fetchedAt = fetchedAt,
+                    officialCgpa = officialCgpa,
+                )
             } else {
                 null
             }
@@ -64,17 +77,26 @@ object GradesParser {
         val headerIndex = tableRows.indexOf(headerRow)
 
         val entries = mutableListOf<GradeEntry>()
+        var officialSgpa: Double? = null
         for (row in tableRows.drop(headerIndex + 1)) {
             if (row.selectFirst("table") != null) continue
             val cells = cellsOf(row)
             if (cells.isEmpty()) continue
+
+            val type = cells.getOrElse(header.type) { "" }
+            if (type.trim().equals("SGPA", ignoreCase = true)) {
+                val gradeCell = cells.getOrElse(header.grade) { "" }
+                officialSgpa = parseNumber(gradeCell)
+                    ?: cells.asSequence().mapNotNull(::parseNumber).firstOrNull()
+                continue
+            }
 
             val entry = GradeEntry(
                 semester = cells.getOrElse(header.sem) { "" },
                 courseCode = cells.getOrElse(header.code) { "" },
                 courseName = cells.getOrElse(header.name) { "" },
                 academicTermPeriod = cells.getOrElse(header.period) { "" },
-                type = cells.getOrElse(header.type) { "" },
+                type = type,
                 grade = cells.getOrElse(header.grade) { "" },
             )
             if (headerFor(cells) != null) continue
@@ -88,6 +110,8 @@ object GradesParser {
             status = status,
             entries = entries,
             fetchedAt = fetchedAt,
+            officialCgpa = officialCgpa,
+            officialSgpa = officialSgpa,
         )
     }
 
@@ -134,13 +158,33 @@ object GradesParser {
         semesterLabel: String,
         status: String,
         fetchedAt: Long,
+        officialCgpa: Double?,
     ): GradesReport = GradesReport(
         semesterId = semesterId,
         semesterLabel = semesterLabel,
         status = status,
         entries = emptyList(),
         fetchedAt = fetchedAt,
+        officialCgpa = officialCgpa,
     )
+
+    private val numberPattern = Regex("""^\d+(?:\.\d+)?$|^\.\d+$""")
+
+    private fun parseNumber(raw: String): Double? {
+        val value = raw.trim()
+        if (value.isEmpty() || !numberPattern.matches(value)) return null
+        return value.toDoubleOrNull()?.takeIf { it.isFinite() }
+    }
+
+    /** AUMS prints `Current CGPA : 9.14` (or `0.0` when unpublished). */
+    private fun parseOfficialCgpa(document: Document): Double? {
+        val text = normalize(document.body()?.text().orEmpty())
+        val match = Regex("""Current\s+CGPA\s*:\s*([0-9]+(?:\.[0-9]+)?)""", RegexOption.IGNORE_CASE)
+            .find(text)
+            ?: return null
+        val value = match.groupValues.getOrNull(1)?.toDoubleOrNull() ?: return null
+        return value.takeIf { it > 0.0 && it.isFinite() }
+    }
 
     private fun isNoDataStatus(status: String): Boolean {
         val lower = status.lowercase()

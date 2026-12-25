@@ -7,7 +7,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -98,6 +101,26 @@ class MainActivity : ComponentActivity() {
                                 factory = marksFactory,
                             )
                             val marksState by marksViewModel.state.collectAsStateWithLifecycle()
+                            val creditOverrideStore = remember(app) { app.creditOverrideStore }
+                            var creditOverrides by remember(username) {
+                                mutableStateOf(emptyMap<String, Int>())
+                            }
+                            val activeSemesterId = marksState.grades.report?.semesterId
+                                ?: marksState.grades.semesterId
+                            LaunchedEffect(username, activeSemesterId) {
+                                creditOverrides = activeSemesterId?.let { semesterId ->
+                                    creditOverrideStore.getOverrides(username, semesterId)
+                                }.orEmpty()
+                            }
+                            var creditsOpen by rememberSaveable(username) {
+                                mutableStateOf(false)
+                            }
+                            val creditsPageOpen = creditsOpen &&
+                                marksState.section == MarksSection.GRADES &&
+                                marksState.grades.report != null
+                            LaunchedEffect(creditsPageOpen) {
+                                if (!creditsPageOpen) creditsOpen = false
+                            }
 
                             val sitesFactory = remember(username) {
                                 SitesViewModel.Factory(
@@ -244,6 +267,25 @@ class MainActivity : ComponentActivity() {
                                         onSelectSemester = marksViewModel::selectSemester,
                                         onSelectSection = marksViewModel::selectSection,
                                         onRefresh = marksViewModel::refresh,
+                                        creditOverrides = creditOverrides,
+                                        programBranch = (homeState.profile
+                                            ?: settingsState.profile)?.programBranch.orEmpty(),
+                                        onCreditOverrideChange = { semesterId, code, credits ->
+                                            creditOverrideStore.setOverride(
+                                                accountKey = username,
+                                                semesterId = semesterId,
+                                                code = code,
+                                                credits = credits,
+                                            )
+                                            creditOverrides = creditOverrideStore
+                                                .getOverrides(username, semesterId)
+                                        },
+                                        onResetCreditOverrides = { semesterId ->
+                                            creditOverrideStore.clearOverrides(username, semesterId)
+                                            creditOverrides = emptyMap()
+                                        },
+                                        creditsOpen = creditsPageOpen,
+                                        onCreditsOpenChange = { open -> creditsOpen = open },
                                     )
                                 },
                                 sitesContent = {
@@ -256,6 +298,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 sitesDetailOpen = sitesState.selectedSite != null ||
                                     sitesState.selectedAssignmentUrl != null,
+                                marksDetailOpen = creditsPageOpen,
                                 settingsContent = { onBack, onOpenProfile ->
                                     SettingsScreen(
                                         username = username,

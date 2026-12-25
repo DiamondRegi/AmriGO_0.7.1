@@ -3,21 +3,47 @@ package dev.aums.blink.data.grades
 import java.util.Locale
 
 /**
- * Expected SGPA computed locally from grade letters, with no extra portal
- * fetch. Equal weight per graded course; O=10, A+=9, A=8, B+=7, B=6, C+=5,
- * C=4, P=3, and F/RA count as backlogs worth 0.
+ * Locally computed credit-weighted SGPA from grade letters, with no extra
+ * portal fetch. O=10, A+=9, A=8, B+=7, B=6, C+=5, C=4, P=3, and F/RA count as
+ * backlogs worth 0 points while keeping their credits in the denominator.
+ * Catalog P/F and bracketed Live-in-Labs rows are excluded, unknown graded
+ * course codes assume 3 credits, and the credits page can override any editable
+ * course (0 excludes it).
  */
-data class ExpectedSgpa(
+data class WeightedSgpa(
     val value: Double,
     val letter: String,
     val gradedCount: Int,
     val passedCount: Int,
     val backlogCount: Int,
+    val totalCredits: Int = 0,
+    val assumedCodes: List<String> = emptyList(),
 ) {
     val formatted: String get() = String.format(Locale.US, "%.2f", value)
+    val hasAssumedCredits: Boolean get() = assumedCodes.isNotEmpty()
+}
+
+/** Resolved credits and editability for one course code on the credits page. */
+data class CourseCredit(
+    val code: String,
+    val catalogCredits: Int?,
+    val category: String?,
+    val excludedReason: String?,
+    val overrideCredits: Int?,
+    val resolvedCredits: Int,
+    val assumed: Boolean,
+    val gradeRecognized: Boolean,
+) {
+    val editable: Boolean get() = excludedReason == null && gradeRecognized
+    val locked: Boolean get() = !editable
+    val counted: Boolean get() = editable && resolvedCredits > 0
 }
 
 object GradeCalculator {
+
+    const val DEFAULT_UNKNOWN_CREDITS = 3
+    const val MIN_OVERRIDE_CREDITS = 0
+    const val MAX_OVERRIDE_CREDITS = 20
 
     private val pointsByGrade: Map<String, Double> = mapOf(
         "O" to 10.0,
@@ -54,19 +80,93 @@ object GradeCalculator {
     fun letterFor(sgpa: Double): String =
         bands.firstOrNull { (_, min) -> sgpa >= min }?.first ?: "F"
 
-    fun expectedSgpa(entries: List<GradeEntry>): ExpectedSgpa? {
-        val recognized = entries.mapNotNull { entry ->
-            pointsFor(entry.grade)?.let { points -> entry to points }
+    /** Resolves catalog credits, exclusions, overrides, and the 3-credit assumption. */
+    fun creditFor(
+        rawCode: String,
+        overrides: Map<String, Int> = emptyMap(),
+    ): CourseCredit {
+        val code = CurriculumCredits.normalizeCode(rawCode)
+        val excludedReason = CurriculumCredits.excludedReasonFor(code)
+        val catalogCredits = CurriculumCredits.creditFor(code)
+        val category = CurriculumCredits.categoryFor(code)
+        val overrideCredits = if (excludedReason == null) {
+            overrides[code]?.coerceIn(MIN_OVERRIDE_CREDITS, MAX_OVERRIDE_CREDITS)
+        } else {
+            null
         }
-        if (recognized.isEmpty()) return null
-        val average = recognized.sumOf { it.second } / recognized.size
-        val backlogs = recognized.count { isBacklog(it.first.grade) }
-        return ExpectedSgpa(
+        val resolvedCredits = when {
+            excludedReason != null -> 0
+            overrideCredits != null -> overrideCredits
+            catalogCredits != null -> catalogCredits
+            else -> DEFAULT_UNKNOWN_CREDITS
+        }
+        val assumed = excludedReason == null &&
+            catalogCredits == null &&
+            overrideCredits == null
+        return CourseCredit(
+            code = code,
+            catalogCredits = catalogCredits,
+            category = category,
+            excludedReason = excludedReason,
+            overrideCredits = overrideCredits,
+            resolvedCredits = resolvedCredits,
+            assumed = assumed,
+            gradeRecognized = true,
+        )
+    }
+
+    /**
+     * Credits and editability for one grade entry. Excluded P/F and
+     * Live-in-Labs rows plus entries whose grade is not in the scale are locked.
+     */
+    fun creditFor(
+        entry: GradeEntry,
+        overrides: Map<String, Int> = emptyMap(),
+    ): CourseCredit {
+        val recognized = pointsFor(entry.grade) != null
+        return creditFor(entry.courseCode, overrides).copy(gradeRecognized = recognized)
+    }
+
+    fun weightedSgpa(
+        entries: List<GradeEntry>,
+        overrides: Map<String, Int> = emptyMap(),
+    ): WeightedSgpa? {
+        var weightedPoints = 0.0
+        var totalCredits = 0
+        var gradedCount = 0
+        var passedCount = 0
+        var backlogCount = 0
+        val assumedCodes = mutableListOf<String>()
+
+        for (entry in entries) {
+            val resolution = creditFor(entry, overrides)
+            if (!resolution.counted) continue
+            val points = pointsFor(entry.grade) ?: continue
+            val credits = resolution.resolvedCredits
+            weightedPoints += points * credits
+            totalCredits += credits
+            gradedCount += 1
+            if (isBacklog(entry.grade)) {
+                backlogCount += 1
+            } else {
+                passedCount += 1
+            }
+            if (resolution.assumed) {
+                val code = resolution.code.ifEmpty { entry.courseCode.trim() }
+                if (code.isNotEmpty() && code !in assumedCodes) assumedCodes += code
+            }
+        }
+
+        if (gradedCount == 0 || totalCredits <= 0) return null
+        val average = weightedPoints / totalCredits
+        return WeightedSgpa(
             value = average,
             letter = letterFor(average),
-            gradedCount = recognized.size,
-            passedCount = recognized.size - backlogs,
-            backlogCount = backlogs,
+            gradedCount = gradedCount,
+            passedCount = passedCount,
+            backlogCount = backlogCount,
+            totalCredits = totalCredits,
+            assumedCodes = assumedCodes,
         )
     }
 

@@ -27,6 +27,8 @@ class GradesCache(private val dao: GradesDao) {
             status = header.status,
             entries = entries,
             fetchedAt = header.fetchedAt,
+            officialCgpa = header.officialCgpa,
+            officialSgpa = header.officialSgpa,
         )
     }
 
@@ -39,6 +41,8 @@ class GradesCache(private val dao: GradesDao) {
                 status = report.status,
                 entryCount = report.entries.size,
                 fetchedAt = report.fetchedAt,
+                officialCgpa = report.officialCgpa,
+                officialSgpa = report.officialSgpa,
             ),
             entries = report.entries.mapIndexed { index, entry ->
                 CachedGradeEntryEntity(

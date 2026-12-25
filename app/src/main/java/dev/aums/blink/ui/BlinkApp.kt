@@ -27,7 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.KeyboardArrowRight
@@ -57,11 +56,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -116,37 +112,6 @@ internal val LocalHomeAvatarFlight = compositionLocalOf<HomeAvatarFlightState?> 
  */
 internal val LocalBlinkHomeSettled = compositionLocalOf { false }
 
-/** Small custom book icon for Sites; material-icons-core has no book glyph. */
-private val SitesBookIcon: ImageVector by lazy {
-    ImageVector.Builder(
-        name = "SitesBook",
-        defaultWidth = 24.dp,
-        defaultHeight = 24.dp,
-        viewportWidth = 24f,
-        viewportHeight = 24f,
-    ).apply {
-        path(fill = SolidColor(Color.Black)) {
-            moveTo(18f, 2f)
-            horizontalLineTo(6f)
-            curveTo(4.9f, 2f, 4f, 2.9f, 4f, 4f)
-            verticalLineToRelative(16f)
-            curveTo(4f, 21.1f, 4.9f, 22f, 6f, 22f)
-            horizontalLineTo(18f)
-            curveTo(19.1f, 22f, 20f, 21.1f, 20f, 20f)
-            verticalLineTo(4f)
-            curveTo(20f, 2.9f, 19.1f, 2f, 18f, 2f)
-            close()
-            moveTo(6f, 4f)
-            horizontalLineTo(11f)
-            verticalLineTo(12f)
-            lineTo(8.5f, 10.5f)
-            lineTo(6f, 12f)
-            verticalLineTo(4f)
-            close()
-        }
-    }.build()
-}
-
 /**
  * The four destinations of the app, in bottom-bar order.
  * Home is the new landing tab; Settings moved behind the profile avatar.
@@ -157,8 +122,8 @@ enum class BlinkTab(
 ) {
     Home(label = "Home", icon = Icons.Filled.Home),
     Attendance(label = "Attendance", icon = Icons.Filled.CheckCircle),
-    Marks(label = "Marks", icon = Icons.AutoMirrored.Filled.List),
-    Sites(label = "Sites", icon = SitesBookIcon),
+    Marks(label = "Marks", icon = AppIcons.ClipboardList),
+    Sites(label = "Sites", icon = AppIcons.OpenBook),
 }
 
 /**
@@ -181,6 +146,7 @@ fun BlinkApp(
     marksContent: @Composable () -> Unit,
     sitesContent: @Composable () -> Unit,
     sitesDetailOpen: Boolean = false,
+    marksDetailOpen: Boolean = false,
     settingsContent: @Composable (
         onBack: () -> Unit,
         onOpenProfile: () -> Unit,
@@ -189,6 +155,7 @@ fun BlinkApp(
     var selectedTab by rememberSaveable { mutableStateOf(BlinkTab.Home) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showProfileSheet by rememberSaveable { mutableStateOf(false) }
+    val detailOpen = sitesDetailOpen || marksDetailOpen
 
     // Hoisted above the settings branch so Home's collapse latch and flight
     // geometry survive route swaps without recomposing the shell. Opening
@@ -319,8 +286,9 @@ fun BlinkApp(
                     .background(AmriGo.Surface),
             ) {
                 // Shared top bar stays fixed while the pages below swipe. Sites
-                // course/assignment detail is full-screen and hides both bars.
-                if (!sitesDetailOpen) {
+                // detail and the Marks course-credits page are full-screen and
+                // hide both bars.
+                if (!detailOpen) {
                     AmriGoTopBar(
                         name = displayName,
                         photo = photo,
@@ -337,7 +305,7 @@ fun BlinkApp(
                 }
                 CompositionLocalProvider(
                     LocalBlinkTabBarBottomInset provides
-                        if (sitesDetailOpen) navBarBottom else tabBarBottomInset,
+                        if (detailOpen) navBarBottom else tabBarBottomInset,
                     LocalBlinkTopBarAvatarCenter provides topBarAvatarCenter,
                     LocalHomeAvatarFlight provides avatarFlight,
                     LocalBlinkHomeSettled provides homeSettled,
@@ -350,7 +318,7 @@ fun BlinkApp(
                             .weight(1f)
                             .hazeSource(hazeState)
                             .nestedScroll(nestedScrollConnection),
-                        userScrollEnabled = !sitesDetailOpen,
+                        userScrollEnabled = !detailOpen,
                     ) { page ->
                         val tab = BlinkTab.entries[page]
                         CompositionLocalProvider(
@@ -407,7 +375,7 @@ fun BlinkApp(
                 modifier = Modifier.align(Alignment.TopStart),
             )
 
-            if (!sitesDetailOpen) {
+            if (!detailOpen) {
                 BlinkTabBar(
                     selected = selectedTab,
                     hazeState = hazeState,

@@ -83,7 +83,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import dev.aums.blink.data.grades.ExpectedSgpa
+import androidx.compose.ui.unit.sp
+import dev.aums.blink.data.grades.WeightedSgpa
 import dev.aums.blink.data.grades.GradeCalculator
 import dev.aums.blink.data.grades.GradeEntry
 import dev.aums.blink.data.grades.GradesError
@@ -115,13 +116,15 @@ import kotlinx.coroutines.launch
  * Marks & Grades in the AmriGO visual language.
  *
  *  - Marks         exam scores: All courses, course detail, and Compare.
- *  - Grades        the portal's View Grades report plus a locally estimated
- *                  expected SGPA computed from the grade letters.
+ *  - Grades        the portal's View Grades report plus official CGPA/SGPA
+ *                  when published, otherwise a credit-weighted SGPA estimate
+ *                  computed from the grade letters.
  *
  * AUMS publishes a matrix, not a score. There are no averages, totals or
  * percentages on the marks view, and no invented exam categories. Values are
- * the portal's own text, verbatim. The expected SGPA is explicitly labelled as
- * an estimate.
+ * the portal's own text, verbatim. Official CGPA/SGPA are shown when AUMS
+ * publishes them; otherwise a credit-weighted SGPA estimate is shown and can
+ * be refined in the full-screen course-credits page.
  *
  * [MarksUiState] is the single source of truth. The only local state is which
  * drill-down is open, saveable and scoped to the semester.
@@ -139,7 +142,15 @@ fun MarksScreen(
     onSelectSemester: (String) -> Unit,
     onSelectSection: (MarksSection) -> Unit,
     onRefresh: () -> Unit,
+    creditOverrides: Map<String, Int> = emptyMap(),
+    programBranch: String = "",
+    onCreditOverrideChange: (String, String, Int?) -> Unit = { _, _, _ -> },
+    onResetCreditOverrides: (String) -> Unit = {},
+    creditsOpen: Boolean = false,
+    onCreditsOpenChange: (Boolean) -> Unit = {},
 ) {
+    val creditsReport = state.grades.report
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize()) {
         if (state.semesters.isNotEmpty()) {
             SemesterSelector(
@@ -177,9 +188,26 @@ fun MarksScreen(
                 MarksSection.GRADES -> GradesContent(
                     state = state,
                     hasSemesterBar = state.semesters.isNotEmpty(),
+                    creditOverrides = creditOverrides,
+                    onOpenCredits = { onCreditsOpenChange(true) },
                     onRefresh = onRefresh,
                 )
             }
+        }
+    }
+        if (creditsOpen && state.section == MarksSection.GRADES && creditsReport != null) {
+            CourseCreditsLayer(
+                report = creditsReport,
+                overrides = creditOverrides,
+                programBranch = programBranch,
+                onOverrideChange = { code, credits ->
+                    onCreditOverrideChange(creditsReport.semesterId, code, credits)
+                },
+                onResetOverrides = {
+                    onResetCreditOverrides(creditsReport.semesterId)
+                },
+                onClose = { onCreditsOpenChange(false) },
+            )
         }
     }
 }
@@ -506,6 +534,8 @@ private fun MarksContent(
 private fun GradesContent(
     state: MarksUiState,
     hasSemesterBar: Boolean,
+    creditOverrides: Map<String, Int>,
+    onOpenCredits: () -> Unit,
     onRefresh: () -> Unit,
 ) {
     val grades = state.grades
@@ -517,6 +547,8 @@ private fun GradesContent(
             report = report,
             error = error,
             hasSemesterBar = hasSemesterBar,
+            creditOverrides = creditOverrides,
+            onOpenCredits = onOpenCredits,
             onRefresh = onRefresh,
         )
 
@@ -681,7 +713,7 @@ private fun ScrollableStateContainer(content: @Composable () -> Unit) {
 }
 
 // ---------------------------------------------------------------------------
-// Grades: the portal's View Grades report plus expected SGPA
+// Grades: official CGPA/SGPA plus the credit-weighted SGPA estimate
 // ---------------------------------------------------------------------------
 
 @Composable
@@ -689,6 +721,8 @@ private fun GradesScaffold(
     report: GradesReport,
     error: GradesError?,
     hasSemesterBar: Boolean,
+    creditOverrides: Map<String, Int>,
+    onOpenCredits: () -> Unit,
     onRefresh: () -> Unit,
 ) {
     val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
@@ -696,7 +730,7 @@ private fun GradesScaffold(
     val isEmpty = entries.isEmpty()
     val updated = formatUpdated(report.fetchedAt)
     val topPadding = if (hasSemesterBar) 12.dp else 24.dp
-    val sgpa = GradeCalculator.expectedSgpa(entries)
+    val sgpa = GradeCalculator.weightedSgpa(entries, creditOverrides)
     val sorted = GradeCalculator.sortForDisplay(entries)
     val backlogs = sorted.filter { entry -> GradeCalculator.isBacklog(entry.grade) }
 
@@ -745,9 +779,16 @@ private fun GradesScaffold(
                     secondary = updated,
                 )
             }
-            sgpa?.let { result ->
+            val officialCgpa = report.officialCgpa?.takeIf { value -> value > 0.0 }
+            val officialSgpa = report.officialSgpa
+            if (officialCgpa != null || officialSgpa != null || sgpa != null) {
                 item(key = "grades-sgpa") {
-                    SgpaCard(sgpa = result)
+                    GradeTiles(
+                        officialCgpa = officialCgpa,
+                        officialSgpa = officialSgpa,
+                        estimatedSgpa = sgpa,
+                        onOpenCredits = onOpenCredits,
+                    )
                 }
             }
             if (backlogs.isNotEmpty()) {
@@ -769,77 +810,154 @@ private fun GradesScaffold(
 }
 
 @Composable
-private fun SgpaCard(sgpa: ExpectedSgpa) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = CardShape,
-        color = AmriGo.SurfaceContainer,
-        contentColor = AmriGo.OnSurface,
-        border = BorderStroke(1.dp, AmriGo.Outline),
+private fun GradeTiles(
+    officialCgpa: Double?,
+    officialSgpa: Double?,
+    estimatedSgpa: WeightedSgpa?,
+    onOpenCredits: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
+        if (officialCgpa != null) {
+            GradeTile(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                eyebrow = "CGPA",
+                value = formatOfficialValue(officialCgpa),
+                caption = "Published by AUMS",
+                letter = null,
+                prompt = null,
+                onClick = null,
+            )
+        }
+        when {
+            officialSgpa != null -> GradeTile(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                eyebrow = "SGPA",
+                value = formatOfficialValue(officialSgpa),
+                caption = "Published by AUMS",
+                letter = GradeCalculator.letterFor(officialSgpa),
+                prompt = null,
+                onClick = null,
+            )
+
+            estimatedSgpa != null -> GradeTile(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+                eyebrow = "SGPA",
+                value = estimatedSgpa.formatted,
+                caption = weightedSubtitle(estimatedSgpa),
+                letter = estimatedSgpa.letter,
+                prompt = if (estimatedSgpa.hasAssumedCredits) {
+                    assumedCreditPromptForTile(estimatedSgpa.assumedCodes)
+                } else {
+                    null
+                },
+                onClick = onOpenCredits,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GradeTile(
+    modifier: Modifier,
+    eyebrow: String,
+    value: String,
+    caption: String,
+    letter: String?,
+    prompt: String?,
+    onClick: (() -> Unit)?,
+) {
+    val content: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "EXPECTED SGPA",
+                    text = eyebrow,
                     style = AmriGoType.Eyebrow,
                     color = AmriGo.OnSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        text = sgpa.formatted,
-                        style = AmriGoType.Display,
-                        color = AmriGo.OnSurface,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "SGPA",
-                        style = AmriGoType.Label,
-                        color = AmriGo.OnSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 5.dp),
-                    )
+                if (letter != null) {
+                    Surface(
+                        shape = ControlShape,
+                        color = AmriGo.Primary.copy(alpha = 0.15f),
+                        contentColor = AmriGo.Primary,
+                        border = BorderStroke(1.dp, AmriGo.Primary.copy(alpha = 0.30f)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .widthIn(min = 38.dp)
+                                .heightIn(min = 34.dp)
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = letter,
+                                style = AmriGoType.SgpaLetter,
+                                color = AmriGo.Primary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
-                Spacer(Modifier.height(2.dp))
+            }
+            Text(
+                text = value,
+                style = AmriGoType.Display.copy(fontSize = 28.sp, lineHeight = 34.sp),
+                color = AmriGo.OnSurface,
+            )
+            Text(
+                text = caption,
+                style = AmriGoType.Caption,
+                color = AmriGo.OnSurfaceVariant,
+            )
+            if (prompt != null) {
                 Text(
-                    text = if (sgpa.backlogCount > 0) {
-                        val papers = if (sgpa.backlogCount == 1) "paper" else "papers"
-                        "${sgpa.passedCount} passed · ${sgpa.backlogCount} backlog $papers"
-                    } else {
-                        val courses = if (sgpa.gradedCount == 1) "course" else "courses"
-                        "Estimated from ${sgpa.gradedCount} graded $courses"
-                    },
+                    text = prompt,
                     style = AmriGoType.Caption,
-                    color = AmriGo.OnSurfaceVariant,
+                    color = AmriGo.Warning,
                 )
             }
-            Surface(
-                shape = ControlShape,
-                color = AmriGo.Primary.copy(alpha = 0.15f),
-                contentColor = AmriGo.Primary,
-                border = BorderStroke(1.dp, AmriGo.Primary.copy(alpha = 0.30f)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .widthIn(min = 64.dp)
-                        .heightIn(min = 64.dp)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = sgpa.letter,
-                        style = AmriGoType.SgpaLetter,
-                        color = AmriGo.Primary,
-                        maxLines = 1,
-                    )
-                }
-            }
+        }
+    }
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            modifier = modifier,
+            shape = CardShape,
+            color = AmriGo.SurfaceContainer,
+            contentColor = AmriGo.OnSurface,
+            border = BorderStroke(1.dp, AmriGo.Outline),
+        ) {
+            content()
+        }
+    } else {
+        Surface(
+            modifier = modifier,
+            shape = CardShape,
+            color = AmriGo.SurfaceContainer,
+            contentColor = AmriGo.OnSurface,
+            border = BorderStroke(1.dp, AmriGo.Outline),
+        ) {
+            content()
         }
     }
 }

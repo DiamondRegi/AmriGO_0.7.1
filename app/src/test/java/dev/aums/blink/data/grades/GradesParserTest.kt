@@ -148,6 +148,90 @@ class GradesParserTest {
         assertEquals(emptyList<GradeEntry>(), report!!.entries)
     }
 
+
+    @Test
+    fun parseReport_readsOfficialCgpaAndSgpaAndSkipsSummaryRow() {
+        val html = """
+            <html><body>
+            <form name="gradeForm" method="POST">
+              <p>Current CGPA : 8.75</p>
+              <select name="htmlPageTopContainer_selectStep">
+                <option value="590" SELECTED>1</option>
+              </select>
+              <div id="Grades">
+                <table>
+                  <tr>
+                    <td>Sem</td><td>Course Code</td><td>Course Name</td>
+                    <td>Academic Term Period</td><td>Type</td><td>Grade</td>
+                  </tr>
+                  <tr>
+                    <td>1</td><td>26AIE101</td><td>Intro to AI</td>
+                    <td>2026-2027</td><td>Theory</td><td>O</td>
+                  </tr>
+                  <tr>
+                    <td></td><td></td><td></td><td></td><td>SGPA</td><td>8.42</td>
+                  </tr>
+                </table>
+              </div>
+              <input type="hidden" name="htmlPageTopContainer_status" value="Result Published.">
+            </form>
+            </body></html>
+        """.trimIndent()
+
+        val report = GradesParser.parseReport(html, "590", "Semester 1", 99L)!!
+        assertEquals(1, report.entries.size)
+        assertEquals("26AIE101", report.entries.single().courseCode)
+        assertEquals(8.75, report.officialCgpa!!, 0.0001)
+        assertEquals(8.42, report.officialSgpa!!, 0.0001)
+    }
+
+    @Test
+    fun parseReport_treatsZeroCgpaAndBlankSgpaAsUnavailable() {
+        val html = """
+            <html><body>
+            <form name="gradeForm" method="POST">
+              <p>Current CGPA : 0.00</p>
+              <select name="htmlPageTopContainer_selectStep">
+                <option value="590" SELECTED>1</option>
+              </select>
+              <div id="Grades">
+                <table>
+                  <tr>
+                    <td>Sem</td><td>Course Code</td><td>Course Name</td>
+                    <td>Academic Term Period</td><td>Type</td><td>Grade</td>
+                  </tr>
+                  <tr>
+                    <td>1</td><td>26AIE101</td><td>Intro to AI</td>
+                    <td>2026-2027</td><td>Theory</td><td>A+</td>
+                  </tr>
+                  <tr>
+                    <td></td><td></td><td></td><td></td><td>SGPA</td><td></td>
+                  </tr>
+                </table>
+              </div>
+              <input type="hidden" name="htmlPageTopContainer_status" value="Result Published.">
+            </form>
+            </body></html>
+        """.trimIndent()
+
+        val report = GradesParser.parseReport(html, "590", "Semester 1", 99L)!!
+        assertNull(report.officialCgpa)
+        assertNull(report.officialSgpa)
+        assertEquals(1, report.entries.size)
+    }
+
+    @Test
+    fun parseReport_publishedWithoutSummaryLeavesOfficialFieldsNull() {
+        val report = GradesParser.parseReport(
+            html = publishedHtml,
+            semesterId = "590",
+            semesterLabel = "Semester 1",
+            fetchedAt = 1_700_000_000_000L,
+        )!!
+        assertNull(report.officialCgpa)
+        assertNull(report.officialSgpa)
+    }
+
     @Test
     fun parseReport_returnsNullWhenPortalMarkupChanges() {
         assertNull(

@@ -170,7 +170,7 @@ object AmriGoType {
         letterSpacing = 0.6.sp,
     )
 
-    /** Large expected-SGPA letter in the summary card. */
+    /** Large SGPA letter in the Grades summary tile. */
     val SgpaLetter = TextStyle(
         fontFamily = SpaceGrotesk,
         fontWeight = FontWeight.Bold,

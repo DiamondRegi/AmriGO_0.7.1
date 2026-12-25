@@ -12,6 +12,8 @@ data class GradeEntry(
 /**
  * One semester's View Grades report. [status] is the portal's hidden state
  * text (for example "Result Not Published."); [entries] are the published rows.
+ * [officialCgpa] and [officialSgpa] are the values published by AUMS on the same
+ * page, left null when the portal reports a blank/zero CGPA or no SGPA.
  */
 data class GradesReport(
     val semesterId: String,
@@ -19,6 +21,8 @@ data class GradesReport(
     val status: String,
     val entries: List<GradeEntry>,
     val fetchedAt: Long,
+    val officialCgpa: Double? = null,
+    val officialSgpa: Double? = null,
 )
 
 enum class GradesError {

@@ -14,6 +14,8 @@ data class CachedGradesReportEntity(
     @ColumnInfo(name = "status") val status: String,
     @ColumnInfo(name = "entry_count") val entryCount: Int,
     @ColumnInfo(name = "fetched_at") val fetchedAt: Long,
+    @ColumnInfo(name = "official_cgpa") val officialCgpa: Double? = null,
+    @ColumnInfo(name = "official_sgpa") val officialSgpa: Double? = null,
 )
 
 @Entity(
