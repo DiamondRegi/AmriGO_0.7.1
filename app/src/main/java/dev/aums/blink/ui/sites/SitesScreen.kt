@@ -5,10 +5,18 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,12 +26,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -58,15 +68,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
@@ -98,11 +116,17 @@ import dev.aums.blink.ui.components.FileTypeIcon
 import dev.aums.blink.ui.components.FolderIcon
 import dev.aums.blink.ui.components.InfoIcon
 import dev.aums.blink.ui.components.SkeletonBlock
+import dev.aums.blink.ui.marks.LiquidSegmentedMotion
+import dev.aums.blink.ui.marks.LiquidTravel
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -234,24 +258,117 @@ fun SitesScreen(
     }
 
     val isActive = LocalBlinkTabActive.current
-    BackHandler(
-        enabled = isActive && (state.selectedSite != null || state.selectedAssignmentUrl != null),
-    ) {
-        when {
-            state.selectedAssignmentUrl != null -> {
-                if (!state.isSubmitting) actions.closeAssignment()
-            }
+    val detailOpen = state.selectedSite != null || state.selectedAssignmentUrl != null
+    val canHandleBack = state.selectedSite != null || state.selectedAssignmentUrl != null
 
-            state.selectedSite != null &&
-                state.section == SiteSection.RESOURCES &&
-                state.resourcePath.isNotEmpty() ->
-                actions.navigateResourceUp()
+    // Full-screen Sites detail back transition: a predictive-back gesture
+    // drives [backProgress] directly while the destination layer waits
+    // underneath; back arrows reuse the same geometry with a short exit tween.
+    val backProgress = remember { Animatable(0f) }
+    var backTransitionTarget by remember { mutableStateOf<SitesBackTarget?>(null) }
+    var backEdge by remember { mutableStateOf(SitesBackEdge.None) }
+    var cancelJob by remember { mutableStateOf<Job?>(null) }
+    var exitJob by remember { mutableStateOf<Job?>(null) }
+    val backGeneration = remember { intArrayOf(0) }
 
-            state.selectedSite != null -> if (!state.isSubmitting) actions.closeSite()
+    fun finishBack(target: SitesBackTarget) {
+        when (target) {
+            SitesBackTarget.Assignment -> actions.closeAssignment()
+            SitesBackTarget.FolderUp -> actions.navigateResourceUp()
+            SitesBackTarget.Site -> actions.closeSite()
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    val startBackExit: (SitesBackTarget) -> Unit = { target ->
+        if (backTransitionTarget == null && !state.isSubmitting) {
+            ++backGeneration[0]
+            cancelJob?.cancel()
+            exitJob?.cancel()
+            backEdge = SitesBackEdge.None
+            backTransitionTarget = target
+            exitJob = scope.launch {
+                backProgress.snapTo(0f)
+                backProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = SitesBackMotion.EXIT_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
+                )
+                backTransitionTarget = null
+                backEdge = SitesBackEdge.None
+                backProgress.snapTo(0f)
+                finishBack(target)
+            }
+        }
+    }
+
+    PredictiveBackHandler(enabled = isActive && canHandleBack) { progressFlow ->
+        val target = SitesBackMotion.resolveTarget(
+            hasAssignment = state.selectedAssignmentUrl != null,
+            hasSite = state.selectedSite != null,
+            section = state.section,
+            resourcePath = state.resourcePath,
+        )
+        if (target == null || state.isSubmitting) {
+            progressFlow.collect { }
+            return@PredictiveBackHandler
+        }
+        val generation = ++backGeneration[0]
+        cancelJob?.cancel()
+        exitJob?.cancel()
+        backEdge = SitesBackEdge.None
+        backTransitionTarget = target
+        backProgress.snapTo(0f)
+        try {
+            progressFlow.collect { event ->
+                val edge = when (event.swipeEdge) {
+                    BackEventCompat.EDGE_LEFT -> SitesBackEdge.Left
+                    BackEventCompat.EDGE_RIGHT -> SitesBackEdge.Right
+                    else -> SitesBackEdge.None
+                }
+                if (edge != SitesBackEdge.None) backEdge = edge
+                backProgress.snapTo(event.progress.coerceIn(0f, 1f))
+            }
+            val current = backProgress.value
+            if (current < 0.999f) {
+                backProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = SitesBackMotion.commitDurationMs(current),
+                        easing = FastOutSlowInEasing,
+                    ),
+                )
+            }
+            backTransitionTarget = null
+            backEdge = SitesBackEdge.None
+            backProgress.snapTo(0f)
+            finishBack(target)
+        } catch (e: CancellationException) {
+            // Cancelled gestures spring the page back to rest. Run that on
+            // the screen scope so it survives this handler job's cancellation.
+            if (generation == backGeneration[0]) {
+                cancelJob = scope.launch {
+                    if (generation != backGeneration[0]) return@launch
+                    backProgress.animateTo(
+                        targetValue = 0f,
+                        animationSpec = SitesBackMotion.cancelSpring(),
+                    )
+                    if (generation == backGeneration[0] && backProgress.value <= 0.001f) {
+                        backTransitionTarget = null
+                        backEdge = SitesBackEdge.None
+                    }
+                }
+            }
+            throw e
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (detailOpen) Modifier.statusBarsPadding() else Modifier),
+    ) {
         state.fileError?.let { message ->
             FileErrorBanner(
                 message = message,
@@ -263,17 +380,78 @@ fun SitesScreen(
                 .fillMaxWidth()
                 .weight(1f),
         ) {
-            when {
-                state.selectedAssignmentUrl != null -> AssignmentDetailPane(
-                    state = state,
-                    actions = actions,
-                    onPickFile = { filePicker.launch(arrayOf("*/*")) },
-                )
+            val transitionTarget = backTransitionTarget
+            if (transitionTarget != null) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    when (
+                        SitesBackMotion.previewFor(
+                            target = transitionTarget,
+                            hasSite = state.selectedSite != null,
+                        )
+                    ) {
+                        SitesBackPreview.CourseDetail -> SiteDetailPane(
+                            state = state,
+                            actions = actions,
+                            onBack = {},
+                        )
 
-                state.selectedSite == null ->
-                    SitesListPane(state, actions, currentSemesterLabel)
+                        SitesBackPreview.SitesList -> SitesListPane(
+                            state = state,
+                            actions = actions,
+                            currentSemesterLabel = currentSemesterLabel,
+                        )
 
-                else -> SiteDetailPane(state, actions)
+                        SitesBackPreview.Background -> Unit
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = SitesBackMotion.scrimAlpha(backProgress.value)
+                            }
+                            .background(Color.Black),
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (transitionTarget != null) {
+                            Modifier.graphicsLayer {
+                                val progress = backProgress.value
+                                val scale = SitesBackMotion.scale(progress)
+                                scaleX = scale
+                                scaleY = scale
+                                translationX =
+                                    SitesBackMotion.translationFraction(progress, backEdge) *
+                                        size.width
+                                alpha = SitesBackMotion.alpha(progress)
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .background(AmriGo.Surface),
+            ) {
+                when {
+                    state.selectedAssignmentUrl != null -> AssignmentDetailPane(
+                        state = state,
+                        actions = actions,
+                        onPickFile = { filePicker.launch(arrayOf("*/*")) },
+                        onBack = { startBackExit(SitesBackTarget.Assignment) },
+                    )
+
+                    state.selectedSite == null ->
+                        SitesListPane(state, actions, currentSemesterLabel)
+
+                    else -> SiteDetailPane(
+                        state = state,
+                        actions = actions,
+                        onBack = { startBackExit(SitesBackTarget.Site) },
+                    )
+                }
             }
         }
     }
@@ -552,6 +730,7 @@ private fun SiteCard(site: CourseSite, onClick: () -> Unit) {
 private fun SiteDetailPane(
     state: SitesUiState,
     actions: SitesActions,
+    onBack: () -> Unit,
 ) {
     val site = state.selectedSite ?: return
     val tools = state.siteTools
@@ -592,7 +771,7 @@ private fun SiteDetailPane(
             item(key = "site-header") {
                 SiteHeader(
                     site = site,
-                    onBack = actions.closeSite,
+                    onBack = onBack,
                 )
             }
 
@@ -686,11 +865,11 @@ private fun SiteHeader(
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        BackCircle(onClick = onBack, description = "Back to sites")
+        BackButton(onClick = onBack, description = "Back to sites")
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(top = 2.dp),
+                .padding(top = 1.dp),
         ) {
             Text(
                 text = "COURSE SITE",
@@ -720,6 +899,68 @@ private fun SectionSwitcher(
     onSelect: (SiteSection) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val sections = SiteSection.entries
+    val selectedIndex = selected.ordinal
+    val leftEdge = remember { Animatable(LiquidSegmentedMotion.leftTarget(selectedIndex)) }
+    val rightEdge = remember { Animatable(LiquidSegmentedMotion.rightTarget(selectedIndex)) }
+    val highlight = remember { Animatable(LiquidSegmentedMotion.highlightTarget(selectedIndex)) }
+    var previousTarget by remember { mutableIntStateOf(selectedIndex) }
+
+    LaunchedEffect(selectedIndex) {
+        val travel = LiquidSegmentedMotion.travel(previousTarget, selectedIndex)
+        previousTarget = selectedIndex
+        if (travel == LiquidTravel.None) return@LaunchedEffect
+
+        val targetLeft = LiquidSegmentedMotion.leftTarget(selectedIndex)
+        val targetRight = LiquidSegmentedMotion.rightTarget(selectedIndex)
+        val targetHighlight = LiquidSegmentedMotion.highlightTarget(selectedIndex)
+        val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        if (scale == 0f) {
+            leftEdge.snapTo(targetLeft)
+            rightEdge.snapTo(targetRight)
+            highlight.snapTo(targetHighlight)
+            return@LaunchedEffect
+        }
+
+        val leftSpec = LiquidSegmentedMotion.springFor(
+            travel = travel,
+            leading = travel == LiquidTravel.Left,
+        )
+        val rightSpec = LiquidSegmentedMotion.springFor(
+            travel = travel,
+            leading = travel == LiquidTravel.Right,
+        )
+        coroutineScope {
+            launch {
+                leftEdge.animateTo(
+                    targetValue = targetLeft,
+                    animationSpec = spring(
+                        dampingRatio = leftSpec.dampingRatio,
+                        stiffness = leftSpec.stiffness,
+                    ),
+                )
+            }
+            launch {
+                rightEdge.animateTo(
+                    targetValue = targetRight,
+                    animationSpec = spring(
+                        dampingRatio = rightSpec.dampingRatio,
+                        stiffness = rightSpec.stiffness,
+                    ),
+                )
+            }
+            launch {
+                highlight.animateTo(
+                    targetValue = targetHighlight,
+                    animationSpec = spring(
+                        dampingRatio = LiquidSegmentedMotion.HIGHLIGHT_DAMPING,
+                        stiffness = LiquidSegmentedMotion.HIGHLIGHT_STIFFNESS,
+                    ),
+                )
+            }
+        }
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -729,48 +970,118 @@ private fun SectionSwitcher(
         contentColor = AmriGo.OnSurface,
         border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
-        Row(modifier = Modifier.padding(4.dp)) {
-            SiteSection.entries.forEach { section ->
-                val isSelected = section == selected
-                val label = when (section) {
-                    SiteSection.RESOURCES -> "Resources"
-                    SiteSection.ASSIGNMENTS -> "Assignments"
-                }
-                val icon: ImageVector = when (section) {
-                    SiteSection.RESOURCES -> FolderIcon
-                    SiteSection.ASSIGNMENTS -> Icons.AutoMirrored.Filled.List
-                }
-                Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 40.dp)
-                        .clip(PillShape)
-                        .selectable(
-                            selected = isSelected,
-                            role = Role.Tab,
-                            onClick = { onSelect(section) },
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp)
+                .height(40.dp),
+        ) {
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val count = sections.size
+                if (count == 0 || size.width <= 0f || size.height <= 0f) return@Canvas
+                val segmentWidth = size.width / count
+                val left = (leftEdge.value * segmentWidth).coerceIn(0f, size.width)
+                val right = (rightEdge.value * segmentWidth).coerceIn(0f, size.width)
+                if (right <= left) return@Canvas
+
+                val width = right - left
+                val widthSegments = LiquidSegmentedMotion.widthInSegments(
+                    leftEdge = leftEdge.value,
+                    rightEdge = rightEdge.value,
+                )
+                val height = size.height * LiquidSegmentedMotion.verticalScale(widthSegments)
+                val top = (size.height - height) / 2f
+                val radius = CornerRadius(height / 2f, height / 2f)
+                drawRoundRect(
+                    color = AmriGo.Primary,
+                    topLeft = Offset(left, top),
+                    size = Size(width, height),
+                    cornerRadius = radius,
+                )
+
+                // The sheen trails the capsule center slightly, so the
+                // liquid reads as a soft volume rather than a flat label.
+                val highlightX = (highlight.value * segmentWidth).coerceIn(left, right)
+                drawRoundRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.20f),
+                            Color.White.copy(alpha = 0.04f),
+                            Color.Transparent,
                         ),
-                    shape = PillShape,
-                    color = if (isSelected) AmriGo.Primary else Color.Transparent,
-                    contentColor = if (isSelected) AmriGo.OnPrimary else AmriGo.OnSurfaceVariant,
-                    border = null,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                        center = Offset(highlightX, top + height * 0.30f),
+                        radius = maxOf(width * 1.05f, height * 3f),
+                    ),
+                    topLeft = Offset(left, top),
+                    size = Size(width, height),
+                    cornerRadius = radius,
+                )
+            }
+
+            Row(modifier = Modifier.matchParentSize()) {
+                sections.forEach { section ->
+                    val isSelected = section == selected
+                    val label = when (section) {
+                        SiteSection.RESOURCES -> "Resources"
+                        SiteSection.ASSIGNMENTS -> "Assignments"
+                    }
+                    val icon: ImageVector = when (section) {
+                        SiteSection.RESOURCES -> FolderIcon
+                        SiteSection.ASSIGNMENTS -> Icons.AutoMirrored.Filled.List
+                    }
+                    val contentColor by animateColorAsState(
+                        targetValue = if (isSelected) {
+                            AmriGo.OnPrimary
+                        } else {
+                            AmriGo.OnSurfaceVariant
+                        },
+                        animationSpec = tween(durationMillis = 160),
+                        label = "sectionContentColor",
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (isSelected) 1.08f else 1f,
+                        animationSpec = spring(
+                            dampingRatio = 0.42f,
+                            stiffness = 420f,
+                        ),
+                        label = "sectionIconScale",
+                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .clip(PillShape)
+                            .selectable(
+                                selected = isSelected,
+                                role = Role.Tab,
+                                onClick = { onSelect(section) },
+                            ),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = label,
-                            style = AmriGoType.Label,
-                            maxLines = 1,
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    },
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = label,
+                                style = AmriGoType.Label,
+                                color = contentColor,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
             }
@@ -1149,6 +1460,7 @@ private fun AssignmentDetailPane(
     state: SitesUiState,
     actions: SitesActions,
     onPickFile: () -> Unit,
+    onBack: () -> Unit,
 ) {
     val detail = state.assignmentDetail
     val summary = state.assignments?.firstOrNull { assignment ->
@@ -1222,7 +1534,7 @@ private fun AssignmentDetailPane(
                     title = detail?.title ?: summary?.title ?: "Assignment",
                     status = detail?.status ?: summary?.status.orEmpty(),
                     submitting = state.isSubmitting,
-                    onBack = actions.closeAssignment,
+                    onBack = onBack,
                 )
             }
 
@@ -1424,7 +1736,7 @@ private fun AssignmentHeader(
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        BackCircle(
+        BackButton(
             onClick = onBack,
             description = "Back to assignments",
             enabled = !submitting,
@@ -1432,7 +1744,7 @@ private fun AssignmentHeader(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .padding(top = 2.dp),
+                .padding(top = 1.dp),
         ) {
             Text(
                 text = eyebrow,
@@ -1991,29 +2303,33 @@ private fun DetailLoadingSkeleton() {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun BackCircle(
+private fun BackButton(
     onClick: () -> Unit,
     description: String,
     enabled: Boolean = true,
 ) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
+    Box(
         modifier = Modifier
-            .size(40.dp)
-            .semantics { contentDescription = description },
-        shape = CircleShape,
-        color = AmriGo.SurfaceContainer,
-        contentColor = AmriGo.OnSurface,
-        border = BorderStroke(1.dp, AmriGo.Outline),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
             )
-        }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            contentDescription = null,
+            tint = if (enabled) {
+                AmriGo.OnSurface
+            } else {
+                AmriGo.OnSurfaceVariant.copy(alpha = 0.4f)
+            },
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 

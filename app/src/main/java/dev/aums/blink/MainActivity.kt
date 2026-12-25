@@ -254,6 +254,8 @@ class MainActivity : ComponentActivity() {
                                             ?: attendanceState.semesters.lastOrNull()?.label,
                                     )
                                 },
+                                sitesDetailOpen = sitesState.selectedSite != null ||
+                                    sitesState.selectedAssignmentUrl != null,
                                 settingsContent = { onBack, onOpenProfile ->
                                     SettingsScreen(
                                         username = username,

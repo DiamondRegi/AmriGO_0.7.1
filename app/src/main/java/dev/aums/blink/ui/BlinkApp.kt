@@ -180,6 +180,7 @@ fun BlinkApp(
     attendanceContent: @Composable () -> Unit,
     marksContent: @Composable () -> Unit,
     sitesContent: @Composable () -> Unit,
+    sitesDetailOpen: Boolean = false,
     settingsContent: @Composable (
         onBack: () -> Unit,
         onOpenProfile: () -> Unit,
@@ -317,22 +318,26 @@ fun BlinkApp(
                     .fillMaxSize()
                     .background(AmriGo.Surface),
             ) {
-                // Shared top bar stays fixed while the pages below swipe.
-                AmriGoTopBar(
-                    name = displayName,
-                    photo = photo,
-                    onHome = onHome,
-                    homeSettled = homeSettled,
-                    collapsedState = homeTitleCollapsed,
-                    flight = avatarFlight,
-                    onOpenProfile = { showProfileSheet = true },
-                    onOpenSettings = openSettings,
-                    onAvatarPositioned = { center ->
-                        if (topBarAvatarCenter != center) topBarAvatarCenter = center
-                    },
-                )
+                // Shared top bar stays fixed while the pages below swipe. Sites
+                // course/assignment detail is full-screen and hides both bars.
+                if (!sitesDetailOpen) {
+                    AmriGoTopBar(
+                        name = displayName,
+                        photo = photo,
+                        onHome = onHome,
+                        homeSettled = homeSettled,
+                        collapsedState = homeTitleCollapsed,
+                        flight = avatarFlight,
+                        onOpenProfile = { showProfileSheet = true },
+                        onOpenSettings = openSettings,
+                        onAvatarPositioned = { center ->
+                            if (topBarAvatarCenter != center) topBarAvatarCenter = center
+                        },
+                    )
+                }
                 CompositionLocalProvider(
-                    LocalBlinkTabBarBottomInset provides tabBarBottomInset,
+                    LocalBlinkTabBarBottomInset provides
+                        if (sitesDetailOpen) navBarBottom else tabBarBottomInset,
                     LocalBlinkTopBarAvatarCenter provides topBarAvatarCenter,
                     LocalHomeAvatarFlight provides avatarFlight,
                     LocalBlinkHomeSettled provides homeSettled,
@@ -345,6 +350,7 @@ fun BlinkApp(
                             .weight(1f)
                             .hazeSource(hazeState)
                             .nestedScroll(nestedScrollConnection),
+                        userScrollEnabled = !sitesDetailOpen,
                     ) { page ->
                         val tab = BlinkTab.entries[page]
                         CompositionLocalProvider(
@@ -401,17 +407,19 @@ fun BlinkApp(
                 modifier = Modifier.align(Alignment.TopStart),
             )
 
-            BlinkTabBar(
-                selected = selectedTab,
-                hazeState = hazeState,
-                position = {
-                    pagerState.currentPage + pagerState.currentPageOffsetFraction
-                },
-                isScrollInProgress = { pagerState.isScrollInProgress },
-                compact = compact,
-                onSelect = { tab -> selectedTab = tab },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
+            if (!sitesDetailOpen) {
+                BlinkTabBar(
+                    selected = selectedTab,
+                    hazeState = hazeState,
+                    position = {
+                        pagerState.currentPage + pagerState.currentPageOffsetFraction
+                    },
+                    isScrollInProgress = { pagerState.isScrollInProgress },
+                    compact = compact,
+                    onSelect = { tab -> selectedTab = tab },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
         }
     }
 
