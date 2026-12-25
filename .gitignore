@@ -22,6 +22,9 @@ captures/
 
 # Design references and review captures (never committed)
 screens/
-screenshots/
+/screenshots/
 icon.jpg
 icon.png
+
+# Obsidian vault settings (local)
+.obsidian/
