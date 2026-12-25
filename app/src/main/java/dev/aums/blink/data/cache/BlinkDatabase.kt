@@ -31,7 +31,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CachedGradeEntryEntity::class,
         CachedFeedSeenEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class BlinkDatabase : RoomDatabase() {
@@ -302,6 +302,16 @@ abstract class BlinkDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the cached per-person photo token so a photo refresh only needs
+         * the FileUploadServlet request instead of re-scraping the home page.
+         */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `student_photos` ADD COLUMN `person_id` TEXT")
+            }
+        }
+
         fun create(context: Context): BlinkDatabase =
             Room.databaseBuilder(
                 context.applicationContext,
@@ -316,6 +326,7 @@ abstract class BlinkDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
+                    MIGRATION_8_9,
                 )
                 .build()
     }

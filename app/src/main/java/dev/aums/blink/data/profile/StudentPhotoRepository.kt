@@ -22,17 +22,19 @@ class StudentPhotoRepository(
     fun observePhoto(): Flow<ByteArray?> = cache.observeStudentPhoto(accountKey)
 
     suspend fun refresh() {
-        var result = api.fetchPhoto()
+        val cachedPersonId = cache.getStudentPhotoPersonId(accountKey)
+        var result = api.fetchPhoto(cachedPersonId)
         if (result is StudentPhotoResult.SessionExpired) {
             result = if (renewSession()) {
-                api.fetchPhoto()
+                api.fetchPhoto(cachedPersonId)
             } else {
                 StudentPhotoResult.Failure
             }
         }
 
         when (result) {
-            is StudentPhotoResult.Success -> cache.saveStudentPhoto(accountKey, result.bytes)
+            is StudentPhotoResult.Success ->
+                cache.saveStudentPhoto(accountKey, result.bytes, result.personId)
             StudentPhotoResult.NoPhoto -> cache.deleteStudentPhoto(accountKey)
             StudentPhotoResult.SessionConflict -> reportSessionConflict()
             StudentPhotoResult.SessionExpired,

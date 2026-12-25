@@ -65,4 +65,6 @@ data class CachedStudentPhotoEntity(
     @ColumnInfo(name = "account_key") val accountKey: String,
     @ColumnInfo(name = "photo") val photo: ByteArray,
     @ColumnInfo(name = "fetched_at") val fetchedAt: Long,
+    /** Per-person token scraped from the portal home page; null until first fetch. */
+    @ColumnInfo(name = "person_id") val personId: String? = null,
 )

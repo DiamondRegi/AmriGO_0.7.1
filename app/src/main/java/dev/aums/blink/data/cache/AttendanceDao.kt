@@ -101,6 +101,12 @@ abstract class AttendanceDao {
     abstract suspend fun getStudentPhoto(accountKey: String): ByteArray?
 
     @Query(
+        "SELECT person_id FROM student_photos " +
+            "WHERE account_key = :accountKey LIMIT 1",
+    )
+    abstract suspend fun getStudentPhotoPersonId(accountKey: String): String?
+
+    @Query(
         "SELECT photo FROM student_photos " +
             "WHERE account_key = :accountKey LIMIT 1",
     )

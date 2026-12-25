@@ -9,6 +9,7 @@ import dev.aums.blink.data.auth.LoginResult
 import dev.aums.blink.data.profile.StudentProfile
 import dev.aums.blink.data.sites.SiteDownloadLocation
 import dev.aums.blink.data.sites.SiteDownloadStore
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -67,9 +68,13 @@ class SettingsViewModel(
                 _state.update { it.copy(photo = photo) }
             }
         }
-        // Cache-first: the flow above shows any saved photo immediately, then
-        // this background refresh brings it up to date.
-        refreshPhotoInBackground()
+        // Cache-first: the flow above shows any saved photo immediately. The
+        // background refresh waits briefly so it does not compete with the
+        // attendance/marks/Sites burst for OkHttp's per-host connection slots.
+        viewModelScope.launch {
+            delay(PHOTO_REFRESH_DELAY_MS)
+            refreshPhotoInBackground()
+        }
     }
 
     /**
@@ -89,6 +94,10 @@ class SettingsViewModel(
             _state.update { it.copy(isPhotoLoading = false) }
             photoRefreshRunning = false
         }
+    }
+
+    private companion object {
+        const val PHOTO_REFRESH_DELAY_MS = 3_000L
     }
 
     fun disableAutoLogin() {

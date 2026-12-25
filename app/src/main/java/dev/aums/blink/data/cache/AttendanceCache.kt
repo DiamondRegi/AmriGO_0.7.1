@@ -74,15 +74,23 @@ class AttendanceCache(private val dao: AttendanceDao) {
     suspend fun getStudentPhoto(accountKey: String): ByteArray? =
         dao.getStudentPhoto(accountKey)
 
+    suspend fun getStudentPhotoPersonId(accountKey: String): String? =
+        dao.getStudentPhotoPersonId(accountKey)
+
     fun observeStudentPhoto(accountKey: String): Flow<ByteArray?> =
         dao.observeStudentPhoto(accountKey)
 
-    suspend fun saveStudentPhoto(accountKey: String, bytes: ByteArray) {
+    suspend fun saveStudentPhoto(
+        accountKey: String,
+        bytes: ByteArray,
+        personId: String? = null,
+    ) {
         dao.insertStudentPhoto(
             CachedStudentPhotoEntity(
                 accountKey = accountKey,
                 photo = bytes,
                 fetchedAt = System.currentTimeMillis(),
+                personId = personId,
             ),
         )
     }

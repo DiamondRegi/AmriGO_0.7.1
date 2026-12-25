@@ -27,13 +27,26 @@ class StudentPhotoApi(
     private val endpoints: PortalEndpoints = PortalEndpoints,
 ) {
 
-    suspend fun fetchPhoto(): StudentPhotoResult = withContext(Dispatchers.IO) {
-        val home = getHome()
-        when (home) {
-            is HomeOutcome.Failure -> home.result
-            is HomeOutcome.Success -> fetchPhotoBytes(home.personId)
+    suspend fun fetchPhoto(cachedPersonId: String? = null): StudentPhotoResult =
+        withContext(Dispatchers.IO) {
+            // A cached token skips the dashboard scrape; the photo request is the
+            // only round trip. When the servlet rejects the token, fall back to
+            // scraping the home page once before giving up.
+            if (!cachedPersonId.isNullOrBlank()) {
+                val direct = fetchPhotoBytes(cachedPersonId)
+                if (direct !is StudentPhotoResult.Failure) return@withContext direct
+                val home = getHome()
+                return@withContext when (home) {
+                    is HomeOutcome.Failure -> home.result
+                    is HomeOutcome.Success -> fetchPhotoBytes(home.personId)
+                }
+            }
+            val home = getHome()
+            when (home) {
+                is HomeOutcome.Failure -> home.result
+                is HomeOutcome.Success -> fetchPhotoBytes(home.personId)
+            }
         }
-    }
 
     private suspend fun getHome(): HomeOutcome {
         return try {
@@ -86,7 +99,7 @@ class StudentPhotoApi(
                     response.isSuccessful && contentType.startsWith("image/", ignoreCase = true) -> {
                         val bytes = response.body?.bytes()
                         if (bytes != null && bytes.isNotEmpty() && bytes.size <= MAX_PHOTO_BYTES) {
-                            StudentPhotoResult.Success(bytes)
+                            StudentPhotoResult.Success(bytes, personId)
                         } else {
                             StudentPhotoResult.Failure
                         }

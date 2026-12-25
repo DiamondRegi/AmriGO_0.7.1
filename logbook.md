@@ -457,3 +457,10 @@
 - Changes: APK SHA-256 digest verification in `UpdateRepository`/`UpdateModels`; HTTPS-only Sites URLs in `SitesParser`/`SitesApi`; `FLAG_SECURE` in `MainActivity`; new `SettingsLayer` with Material 3 shared-axis X open and predictive-back close rendered in the shell overlay; Settings header shows emblem + "AmriGO" with no avatar and no AUMS username rows; semester tag pill in the Settings account card; offline startup keeps `SignedIn(offline = true)` when the portal is unreachable so the Room cache renders.
 - Verification: 165 unit tests pass, lint 0 errors, signed release built and installed on device `55006ce6` (`versionCode=64`, `versionName=0.7.0`); offline launch verified with wifi and mobile data off (Home, Attendance, Marks, Sites all rendered cached data).
 - Next: Tag v0.7.0 as a pre-release and publish the GitHub release with `AmriGO-v0.7.0.apk`.
+
+## 2026-12-26 (v0.7.1 faster profile photo)
+- Requested: profile photo took too long to appear after sign-in.
+- Root cause: the photo fetch did two sequential requests (dashboard scrape for the `myVar` person token, then the FileUploadServlet image) on the shared OkHttp client, queued behind the attendance/marks/grades/Sites startup burst (OkHttp allows 5 concurrent requests per host), and the refresh fired immediately at sign-in.
+- Changes: cached the per-person token in `student_photos.person_id` (Room v9, `MIGRATION_8_9`); `StudentPhotoApi.fetchPhoto(cachedPersonId)` skips the dashboard scrape when a token is cached and falls back to scraping once if the servlet rejects it; `StudentPhotoResult.Success` carries the `personId`; `SettingsViewModel` delays the startup photo refresh by 3s so it does not compete with the sign-in burst.
+- Verification: 165 unit tests pass, lint 0 errors, signed release built and installed on device `55006ce6` (`versionCode=65`, `versionName=0.7.1`); Home shows the profile photo.
+- Next: Commit/tag/push and publish GitHub release v0.7.1 as a pre-release with `AmriGO-v0.7.1.apk`.
