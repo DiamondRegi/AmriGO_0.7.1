@@ -385,7 +385,7 @@ private fun BlinkTabItem(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Icon(
-                imageVector = tab.icon,
+                imageVector = if (selected) tab.selectedIcon else tab.icon,
                 contentDescription = if (selected) null else tab.label,
                 tint = contentColor,
                 modifier = Modifier

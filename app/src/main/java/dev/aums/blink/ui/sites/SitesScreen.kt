@@ -24,6 +24,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -109,7 +112,7 @@ import dev.aums.blink.data.sites.SiteTermSelection
 import dev.aums.blink.data.sites.SitesError
 import dev.aums.blink.data.sites.SitesUiState
 import dev.aums.blink.data.sites.sitesErrorMessage
-import dev.aums.blink.ui.LocalBlinkTabActive
+import dev.aums.blink.ui.DetailBackMotion
 import dev.aums.blink.ui.LocalBlinkTabBarBottomInset
 import dev.aums.blink.ui.components.AmriGoLoadingIndicator
 import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
@@ -208,12 +211,50 @@ fun SitesScreen(
     actions: SitesActions,
     currentSemesterLabel: String? = null,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-
     LaunchedEffect(Unit) {
         actions.ensureLoaded()
     }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        state.fileError?.let { message ->
+            FileErrorBanner(
+                message = message,
+                onDismiss = actions.dismissFileError,
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) {
+            SitesListPane(
+                state = state,
+                actions = actions,
+                currentSemesterLabel = currentSemesterLabel,
+            )
+        }
+    }
+}
+
+/**
+ * Full-screen Sites detail stack (course resources/assignments and an
+ * assignment page). Mounted above the app shell so the top bar and tab pill
+ * can return on the first frame of a close while the outgoing page finishes
+ * its exit motion on top.
+ */
+@Composable
+fun SitesDetailOverlay(
+    state: SitesUiState,
+    actions: SitesActions,
+    currentSemesterLabel: String? = null,
+    onOpenFinished: () -> Unit = {},
+    onDetailExitStarted: () -> Unit = {},
+) {
+    val detailOpen = state.selectedSite != null || state.selectedAssignmentUrl != null
+    if (!detailOpen) return
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -258,26 +299,70 @@ fun SitesScreen(
         actions.onFileOpenHandled(request.id, opened)
     }
 
-    val isActive = LocalBlinkTabActive.current
-    val detailOpen = state.selectedSite != null || state.selectedAssignmentUrl != null
-    val canHandleBack = state.selectedSite != null || state.selectedAssignmentUrl != null
-
+    val canHandleBack = detailOpen
+    val detailKey = state.selectedAssignmentUrl?.let { "assignment:$it" }
+        ?: state.selectedSite?.let { "site:${it.id}" }
+    val openProgress = remember { Animatable(0f) }
+    var skipNextOpenAnimation by remember { mutableStateOf(false) }
     // Full-screen Sites detail back transition: a predictive-back gesture
     // drives [backProgress] directly while the destination layer waits
     // underneath; back arrows reuse the same geometry with a short exit tween.
     val backProgress = remember { Animatable(0f) }
     var backTransitionTarget by remember { mutableStateOf<SitesBackTarget?>(null) }
+    var backCommitted by remember { mutableStateOf(false) }
     var backEdge by remember { mutableStateOf(SitesBackEdge.None) }
     var cancelJob by remember { mutableStateOf<Job?>(null) }
     var exitJob by remember { mutableStateOf<Job?>(null) }
     val backGeneration = remember { intArrayOf(0) }
 
+    LaunchedEffect(detailKey) {
+        if (detailKey == null) {
+            openProgress.snapTo(0f)
+            return@LaunchedEffect
+        }
+        if (skipNextOpenAnimation) {
+            skipNextOpenAnimation = false
+            openProgress.snapTo(1f)
+            if (backTransitionTarget == null && !backCommitted) onOpenFinished()
+            return@LaunchedEffect
+        }
+        openProgress.snapTo(0f)
+        val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        if (scale == 0f) {
+            openProgress.snapTo(1f)
+        } else {
+            openProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = DetailBackMotion.OPEN_DURATION_MS,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        }
+        // Keep chrome in place behind the fade for a stable backdrop; hide it
+        // once this layer is fully opaque. If a close already started, leave
+        // the early chrome restoration untouched.
+        if (backTransitionTarget == null && !backCommitted) onOpenFinished()
+    }
+
+
     fun finishBack(target: SitesBackTarget) {
         when (target) {
-            SitesBackTarget.Assignment -> actions.closeAssignment()
+            SitesBackTarget.Assignment -> {
+                // Returning to an underlying course detail restores that page
+                // in place; don't replay its enter motion.
+                if (state.selectedSite != null) skipNextOpenAnimation = true
+                actions.closeAssignment()
+            }
             SitesBackTarget.FolderUp -> actions.navigateResourceUp()
             SitesBackTarget.Site -> actions.closeSite()
         }
+    }
+
+    fun leavesFullscreen(target: SitesBackTarget): Boolean = when (target) {
+        SitesBackTarget.Site -> true
+        SitesBackTarget.Assignment -> state.selectedSite == null
+        SitesBackTarget.FolderUp -> false
     }
 
     val startBackExit: (SitesBackTarget) -> Unit = { target ->
@@ -287,6 +372,9 @@ fun SitesScreen(
             exitJob?.cancel()
             backEdge = SitesBackEdge.None
             backTransitionTarget = target
+            val leaves = leavesFullscreen(target)
+            backCommitted = leaves
+            if (leaves) onDetailExitStarted()
             exitJob = scope.launch {
                 backProgress.snapTo(0f)
                 backProgress.animateTo(
@@ -297,6 +385,7 @@ fun SitesScreen(
                     ),
                 )
                 backTransitionTarget = null
+                backCommitted = false
                 backEdge = SitesBackEdge.None
                 backProgress.snapTo(0f)
                 finishBack(target)
@@ -304,7 +393,7 @@ fun SitesScreen(
         }
     }
 
-    PredictiveBackHandler(enabled = isActive && canHandleBack) { progressFlow ->
+    PredictiveBackHandler(enabled = canHandleBack) { progressFlow ->
         val target = SitesBackMotion.resolveTarget(
             hasAssignment = state.selectedAssignmentUrl != null,
             hasSite = state.selectedSite != null,
@@ -320,6 +409,7 @@ fun SitesScreen(
         exitJob?.cancel()
         backEdge = SitesBackEdge.None
         backTransitionTarget = target
+        backCommitted = false
         backProgress.snapTo(0f)
         try {
             progressFlow.collect { event ->
@@ -331,6 +421,9 @@ fun SitesScreen(
                 if (edge != SitesBackEdge.None) backEdge = edge
                 backProgress.snapTo(event.progress.coerceIn(0f, 1f))
             }
+            val leaves = leavesFullscreen(target)
+            backCommitted = leaves
+            if (leaves) onDetailExitStarted()
             val current = backProgress.value
             if (current < 0.999f) {
                 backProgress.animateTo(
@@ -342,6 +435,7 @@ fun SitesScreen(
                 )
             }
             backTransitionTarget = null
+            backCommitted = false
             backEdge = SitesBackEdge.None
             backProgress.snapTo(0f)
             finishBack(target)
@@ -357,6 +451,7 @@ fun SitesScreen(
                     )
                     if (generation == backGeneration[0] && backProgress.value <= 0.001f) {
                         backTransitionTarget = null
+                        backCommitted = false
                         backEdge = SitesBackEdge.None
                     }
                 }
@@ -365,25 +460,19 @@ fun SitesScreen(
         }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .then(if (detailOpen) Modifier.statusBarsPadding() else Modifier),
-    ) {
-        state.fileError?.let { message ->
-            FileErrorBanner(
-                message = message,
-                onDismiss = actions.dismissFileError,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-        ) {
-            val transitionTarget = backTransitionTarget
-            if (transitionTarget != null) {
-                Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        val transitionTarget = backTransitionTarget
+        if (transitionTarget != null && !backCommitted) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(AmriGo.Surface),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding(),
+                ) {
                     when (
                         SitesBackMotion.previewFor(
                             target = transitionTarget,
@@ -404,54 +493,93 @@ fun SitesScreen(
 
                         SitesBackPreview.Background -> Unit
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                alpha = SitesBackMotion.scrimAlpha(backProgress.value)
-                            }
-                            .background(Color.Black),
-                    )
                 }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = SitesBackMotion.scrimAlpha(backProgress.value)
+                        }
+                        .background(Color.Black),
+                )
             }
+        }
 
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (detailOpen) {
+                        val open = openProgress.value
+                        translationY = (1f - open) * 24.dp.toPx()
+                        if (transitionTarget != null) {
+                            val progress = backProgress.value
+                            val scale = SitesBackMotion.scale(progress)
+                            scaleX = scale
+                            scaleY = scale
+                            translationX =
+                                SitesBackMotion.translationFraction(progress, backEdge) *
+                                    size.width
+                        }
+                    }
+                },
+        ) {
+            val exitAlpha = if (transitionTarget != null) {
+                SitesBackMotion.alpha(backProgress.value)
+            } else {
+                1f
+            }
+            // Opaque from the first frame so the list or previous detail
+            // never bleeds through incoming content; on exit both layers fade
+            // together with the shared back motion.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(
-                        if (transitionTarget != null) {
-                            Modifier.graphicsLayer {
-                                val progress = backProgress.value
-                                val scale = SitesBackMotion.scale(progress)
-                                scaleX = scale
-                                scaleY = scale
-                                translationX =
-                                    SitesBackMotion.translationFraction(progress, backEdge) *
-                                        size.width
-                                alpha = SitesBackMotion.alpha(progress)
-                            }
-                        } else {
-                            Modifier
-                        },
-                    )
+                    .graphicsLayer { alpha = exitAlpha }
                     .background(AmriGo.Surface),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val open = DetailBackMotion.openAlpha(openProgress.value)
+                        alpha = exitAlpha * open
+                    },
             ) {
-                when {
-                    state.selectedAssignmentUrl != null -> AssignmentDetailPane(
-                        state = state,
-                        actions = actions,
-                        onPickFile = { filePicker.launch(arrayOf("*/*")) },
-                        onBack = { startBackExit(SitesBackTarget.Assignment) },
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding(),
+                ) {
+                    state.fileError?.let { message ->
+                        FileErrorBanner(
+                            message = message,
+                            onDismiss = actions.dismissFileError,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    ) {
+                        when {
+                            state.selectedAssignmentUrl != null -> AssignmentDetailPane(
+                                state = state,
+                                actions = actions,
+                                onPickFile = { filePicker.launch(arrayOf("*/*")) },
+                                onBack = { startBackExit(SitesBackTarget.Assignment) },
+                            )
 
-                    state.selectedSite == null ->
-                        SitesListPane(state, actions, currentSemesterLabel)
+                            state.selectedSite == null ->
+                                SitesListPane(state, actions, currentSemesterLabel)
 
-                    else -> SiteDetailPane(
-                        state = state,
-                        actions = actions,
-                        onBack = { startBackExit(SitesBackTarget.Site) },
-                    )
+                            else -> SiteDetailPane(
+                                state = state,
+                                actions = actions,
+                                onBack = { startBackExit(SitesBackTarget.Site) },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -735,7 +863,9 @@ private fun SiteDetailPane(
 ) {
     val site = state.selectedSite ?: return
     val tools = state.siteTools
-    val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
+    val tabBarBottomInset = WindowInsets.navigationBars
+        .asPaddingValues()
+        .calculateBottomPadding()
     val listState = rememberLazyListState()
     val section = state.section
 
@@ -1461,7 +1591,9 @@ private fun AssignmentDetailPane(
     val summary = state.assignments?.firstOrNull { assignment ->
         assignment.detailUrl == state.selectedAssignmentUrl
     }
-    val tabBarBottomInset = LocalBlinkTabBarBottomInset.current
+    val tabBarBottomInset = WindowInsets.navigationBars
+        .asPaddingValues()
+        .calculateBottomPadding()
     val listState = rememberLazyListState()
     var showSubmitDialog by rememberSaveable { mutableStateOf(false) }
 

@@ -29,6 +29,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -119,11 +121,28 @@ internal val LocalBlinkHomeSettled = compositionLocalOf { false }
 enum class BlinkTab(
     val label: String,
     val icon: ImageVector,
+    val selectedIcon: ImageVector,
 ) {
-    Home(label = "Home", icon = Icons.Filled.Home),
-    Attendance(label = "Attendance", icon = Icons.Filled.CheckCircle),
-    Marks(label = "Marks", icon = AppIcons.ClipboardList),
-    Sites(label = "Sites", icon = AppIcons.OpenBook),
+    Home(
+        label = "Home",
+        icon = Icons.Outlined.Home,
+        selectedIcon = Icons.Filled.Home,
+    ),
+    Attendance(
+        label = "Attendance",
+        icon = Icons.Outlined.CheckCircle,
+        selectedIcon = Icons.Filled.CheckCircle,
+    ),
+    Marks(
+        label = "Marks",
+        icon = AppIcons.ClipboardList,
+        selectedIcon = AppIcons.ClipboardListFilled,
+    ),
+    Sites(
+        label = "Sites",
+        icon = AppIcons.OpenBook,
+        selectedIcon = AppIcons.OpenBookFilled,
+    ),
 }
 
 /**
@@ -145,8 +164,8 @@ fun BlinkApp(
     attendanceContent: @Composable () -> Unit,
     marksContent: @Composable () -> Unit,
     sitesContent: @Composable () -> Unit,
-    sitesDetailOpen: Boolean = false,
-    marksDetailOpen: Boolean = false,
+    detailChromeHidden: Boolean = false,
+    overlayContent: @Composable () -> Unit = {},
     settingsContent: @Composable (
         onBack: () -> Unit,
         onOpenProfile: () -> Unit,
@@ -155,7 +174,7 @@ fun BlinkApp(
     var selectedTab by rememberSaveable { mutableStateOf(BlinkTab.Home) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showProfileSheet by rememberSaveable { mutableStateOf(false) }
-    val detailOpen = sitesDetailOpen || marksDetailOpen
+    val detailOpen = detailChromeHidden
 
     // Hoisted above the settings branch so Home's collapse latch and flight
     // geometry survive route swaps without recomposing the shell. Opening
@@ -387,6 +406,16 @@ fun BlinkApp(
                     onSelect = { tab -> selectedTab = tab },
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
+            }
+
+            // Full-screen detail layers render above the restored shell chrome,
+            // so the top bar and tab pill can return on the first frame of a
+            // close while the outgoing page finishes its exit motion on top.
+            CompositionLocalProvider(
+                LocalBlinkTabBarBottomInset provides
+                    if (detailOpen) navBarBottom else tabBarBottomInset,
+            ) {
+                overlayContent()
             }
         }
     }

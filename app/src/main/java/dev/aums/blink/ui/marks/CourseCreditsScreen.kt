@@ -39,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,15 +92,36 @@ internal fun CourseCreditsLayer(
     programBranch: String,
     onOverrideChange: (code: String, credits: Int?) -> Unit,
     onResetOverrides: () -> Unit,
+    onOpenFinished: () -> Unit = {},
+    onExitStarted: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val openProgress = remember { Animatable(0f) }
     val backProgress = remember { Animatable(0f) }
     var backEdge by remember { mutableStateOf(DetailBackEdge.None) }
     var closing by remember { mutableStateOf(false) }
     var cancelJob by remember { mutableStateOf<Job?>(null) }
     var exitJob by remember { mutableStateOf<Job?>(null) }
     val backGeneration = remember { intArrayOf(0) }
+
+    LaunchedEffect(Unit) {
+        val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        if (scale == 0f) {
+            openProgress.snapTo(1f)
+        } else {
+            openProgress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = DetailBackMotion.OPEN_DURATION_MS,
+                    easing = FastOutSlowInEasing,
+                ),
+            )
+        }
+        // Shell chrome stays put behind the fade so the retained Grades page
+        // never reflows mid-transition; hide it once this layer is opaque.
+        if (!closing) onOpenFinished()
+    }
 
     val startBackExit: () -> Unit = {
         if (!closing) {
@@ -108,6 +130,7 @@ internal fun CourseCreditsLayer(
             cancelJob?.cancel()
             exitJob?.cancel()
             backEdge = DetailBackEdge.None
+            onExitStarted()
             exitJob = scope.launch {
                 val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
                 backProgress.snapTo(0f)
@@ -146,6 +169,7 @@ internal fun CourseCreditsLayer(
                 backProgress.snapTo(event.progress.coerceIn(0f, 1f))
             }
             closing = true
+            onExitStarted()
             val current = backProgress.value
             val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
             if (current < 0.999f) {
@@ -192,7 +216,11 @@ internal fun CourseCreditsLayer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = DetailBackMotion.scrimAlpha(backProgress.value) }
+                .graphicsLayer {
+                    // Once the close starts the shell chrome is restored behind
+                    // this layer; drop the drag scrim so the bars stay clear.
+                    alpha = if (closing) 0f else DetailBackMotion.scrimAlpha(backProgress.value)
+                }
                 .background(Color.Black),
         )
         Box(
@@ -200,24 +228,45 @@ internal fun CourseCreditsLayer(
                 .fillMaxSize()
                 .graphicsLayer {
                     val progress = backProgress.value
+                    val open = openProgress.value
                     val scale = DetailBackMotion.scale(progress)
                     scaleX = scale
                     scaleY = scale
                     translationX =
                         DetailBackMotion.translationFraction(progress, backEdge) * size.width
-                    alpha = DetailBackMotion.alpha(progress)
-                }
-                .background(AmriGo.Surface),
+                    translationY = (1f - open) * 24.dp.toPx()
+                },
         ) {
-            CourseCreditsPage(
-                report = report,
-                overrides = overrides,
-                programBranch = programBranch,
-                onOverrideChange = onOverrideChange,
-                onResetOverrides = onResetOverrides,
-                onBack = startBackExit,
-                onDone = startBackExit,
+            // Opaque from the first frame so the retained Grades page never
+            // bleeds through the incoming content; on exit both layers fade
+            // together with the shared back motion.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = DetailBackMotion.alpha(backProgress.value)
+                    }
+                    .background(AmriGo.Surface),
             )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val progress = backProgress.value
+                        val open = DetailBackMotion.openAlpha(openProgress.value)
+                        alpha = DetailBackMotion.alpha(progress) * open
+                    },
+            ) {
+                CourseCreditsPage(
+                    report = report,
+                    overrides = overrides,
+                    programBranch = programBranch,
+                    onOverrideChange = onOverrideChange,
+                    onResetOverrides = onResetOverrides,
+                    onBack = startBackExit,
+                    onDone = startBackExit,
+                )
+            }
         }
     }
 }
@@ -407,69 +456,17 @@ private fun CreditsBackButton(
 
 @Composable
 private fun SgpaPreviewCard(sgpa: WeightedSgpa?) {
-    Surface(
+    GradeSummaryCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = CreditsCardShape,
-        color = AmriGo.SurfaceContainer,
-        contentColor = AmriGo.OnSurface,
-        border = BorderStroke(1.dp, AmriGo.Outline),
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = "SGPA",
-                    style = AmriGoType.Eyebrow,
-                    color = AmriGo.OnSurfaceVariant,
-                )
-                GradeTagPill(tag = "expected")
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text(
-                    text = sgpa?.formatted ?: "—",
-                    style = AmriGoType.Display.copy(fontSize = 42.sp, lineHeight = 46.sp),
-                    color = AmriGo.OnSurface,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                )
-                if (sgpa != null) {
-                    GradeLetterBadge(letter = sgpa.letter, compact = false)
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            HorizontalDivider(color = AmriGo.OutlineSubtle)
-            Spacer(Modifier.height(8.dp))
-            if (sgpa == null) {
-                Text(
-                    text = "No recognized grades to count",
-                    style = AmriGoType.Caption,
-                    color = AmriGo.OnSurfaceVariant,
-                )
-            } else {
-                SgpaMetaRow(
-                    meta = SgpaMeta(courses = sgpa.gradedCount, credits = sgpa.totalCredits),
-                    compact = false,
-                )
-                sgpaWarningLines(sgpa).forEach { line ->
-                    Text(
-                        text = line,
-                        style = AmriGoType.Caption,
-                        color = AmriGo.Warning,
-                    )
-                }
-            }
-        }
-    }
+        label = "SGPA",
+        tag = "expected",
+        value = sgpa?.formatted ?: "—",
+        meta = sgpa?.let { SgpaMeta(courses = it.gradedCount, credits = it.totalCredits) },
+        caption = if (sgpa == null) "No recognized grades to count" else null,
+        prompt = sgpa?.let { model ->
+            sgpaWarningLines(model).takeIf { it.isNotEmpty() }?.joinToString("\n")
+        },
+    )
 }
 
 @Composable

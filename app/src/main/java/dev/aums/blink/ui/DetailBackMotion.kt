@@ -19,6 +19,7 @@ internal enum class DetailBackEdge {
  */
 internal object DetailBackMotion {
     const val EXIT_DURATION_MS = 220
+    const val OPEN_DURATION_MS = 240
     private const val MAX_SCALE_DOWN = 0.06f
     private const val MAX_TRANSLATION_FRACTION = 0.24f
     private const val MAX_SCRIM_ALPHA = 0.20f
@@ -53,6 +54,16 @@ internal object DetailBackMotion {
     fun alpha(progress: Float): Float {
         val p = progress.coerceIn(0f, 1f)
         return 1f - p * p * p
+    }
+
+    /**
+     * Content fade during the enter slide. Starts partly visible so the first
+     * frame over the opaque ground never reads as a blank flash, then eases to
+     * full opacity as the slide settles.
+     */
+    fun openAlpha(open: Float): Float {
+        val o = open.coerceIn(0f, 1f)
+        return 0.35f + 0.65f * o
     }
 
     /** Subtle scrim over the destination beneath the outgoing page. */

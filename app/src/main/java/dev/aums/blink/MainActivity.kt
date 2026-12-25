@@ -31,9 +31,11 @@ import dev.aums.blink.ui.BlinkTab
 import dev.aums.blink.ui.SessionViewModelStore
 import dev.aums.blink.ui.attendance.AttendanceScreen
 import dev.aums.blink.ui.home.HomeScreen
+import dev.aums.blink.ui.marks.CourseCreditsLayer
 import dev.aums.blink.ui.marks.MarksScreen
 import dev.aums.blink.ui.settings.SettingsScreen
 import dev.aums.blink.ui.sites.SitesActions
+import dev.aums.blink.ui.sites.SitesDetailOverlay
 import dev.aums.blink.ui.sites.SitesScreen
 import dev.aums.blink.ui.theme.BlinkTheme
 
@@ -118,8 +120,14 @@ class MainActivity : ComponentActivity() {
                             val creditsPageOpen = creditsOpen &&
                                 marksState.section == MarksSection.GRADES &&
                                 marksState.grades.report != null
+                            var creditsChromeHidden by remember(username) {
+                                mutableStateOf(creditsPageOpen)
+                            }
                             LaunchedEffect(creditsPageOpen) {
-                                if (!creditsPageOpen) creditsOpen = false
+                                if (!creditsPageOpen) {
+                                    creditsOpen = false
+                                    creditsChromeHidden = false
+                                }
                             }
 
                             val sitesFactory = remember(username) {
@@ -215,6 +223,15 @@ class MainActivity : ComponentActivity() {
                             val updateState by
                                 updateViewModel.state.collectAsStateWithLifecycle()
 
+                            val sitesDetailOpen = sitesState.selectedSite != null ||
+                                sitesState.selectedAssignmentUrl != null
+                            var sitesChromeHidden by remember(username) {
+                                mutableStateOf(sitesDetailOpen)
+                            }
+                            LaunchedEffect(sitesDetailOpen) {
+                                if (!sitesDetailOpen) sitesChromeHidden = false
+                            }
+
                             BlinkApp(
                                 profile = homeState.profile ?: settingsState.profile,
                                 photo = homeState.photo ?: settingsState.photo,
@@ -268,24 +285,9 @@ class MainActivity : ComponentActivity() {
                                         onSelectSection = marksViewModel::selectSection,
                                         onRefresh = marksViewModel::refresh,
                                         creditOverrides = creditOverrides,
-                                        programBranch = (homeState.profile
-                                            ?: settingsState.profile)?.programBranch.orEmpty(),
-                                        onCreditOverrideChange = { semesterId, code, credits ->
-                                            creditOverrideStore.setOverride(
-                                                accountKey = username,
-                                                semesterId = semesterId,
-                                                code = code,
-                                                credits = credits,
-                                            )
-                                            creditOverrides = creditOverrideStore
-                                                .getOverrides(username, semesterId)
+                                        onOpenCredits = {
+                                            creditsOpen = true
                                         },
-                                        onResetCreditOverrides = { semesterId ->
-                                            creditOverrideStore.clearOverrides(username, semesterId)
-                                            creditOverrides = emptyMap()
-                                        },
-                                        creditsOpen = creditsPageOpen,
-                                        onCreditsOpenChange = { open -> creditsOpen = open },
                                     )
                                 },
                                 sitesContent = {
@@ -296,9 +298,55 @@ class MainActivity : ComponentActivity() {
                                             ?: attendanceState.semesters.lastOrNull()?.label,
                                     )
                                 },
-                                sitesDetailOpen = sitesState.selectedSite != null ||
-                                    sitesState.selectedAssignmentUrl != null,
-                                marksDetailOpen = creditsPageOpen,
+                                detailChromeHidden = sitesChromeHidden || creditsChromeHidden,
+                                overlayContent = {
+                                    val branch = (homeState.profile ?: settingsState.profile)
+                                        ?.programBranch.orEmpty()
+                                    val creditsReport = marksState.grades.report
+                                    if (creditsPageOpen && creditsReport != null) {
+                                        CourseCreditsLayer(
+                                            report = creditsReport,
+                                            overrides = creditOverrides,
+                                            programBranch = branch,
+                                            onOverrideChange = { code, credits ->
+                                                val semesterId = creditsReport.semesterId
+                                                creditOverrideStore.setOverride(
+                                                    accountKey = username,
+                                                    semesterId = semesterId,
+                                                    code = code,
+                                                    credits = credits,
+                                                )
+                                                creditOverrides = creditOverrideStore
+                                                    .getOverrides(username, semesterId)
+                                            },
+                                            onResetOverrides = {
+                                                val semesterId = creditsReport.semesterId
+                                                creditOverrideStore.clearOverrides(
+                                                    username,
+                                                    semesterId,
+                                                )
+                                                creditOverrides = emptyMap()
+                                            },
+                                            onOpenFinished = { creditsChromeHidden = true },
+                                            onExitStarted = { creditsChromeHidden = false },
+                                            onClose = {
+                                                creditsOpen = false
+                                                creditsChromeHidden = false
+                                            },
+                                        )
+                                    }
+                                    if (sitesDetailOpen) {
+                                        SitesDetailOverlay(
+                                            state = sitesState,
+                                            actions = sitesActions,
+                                            currentSemesterLabel = homeState.attendance
+                                                ?.semesterLabel
+                                                ?: attendanceState.semesters.lastOrNull()?.label,
+                                            onOpenFinished = { sitesChromeHidden = true },
+                                            onDetailExitStarted = { sitesChromeHidden = false },
+                                        )
+                                    }
+                                },
                                 settingsContent = { onBack, onOpenProfile ->
                                     SettingsScreen(
                                         username = username,
