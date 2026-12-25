@@ -71,6 +71,9 @@ class HomeViewModel(
 
     private var assignmentsJob: Job? = null
 
+    /** True only after an explicit pull-to-refresh; cleared once every source settles. */
+    private var userRefreshing = false
+
     init {
         viewModelScope.launch {
             profileFlow.collect {
@@ -120,10 +123,12 @@ class HomeViewModel(
 
     /** Manual pull-to-refresh: re-sync every source Home depends on. */
     fun refresh() {
+        userRefreshing = true
         refreshAttendance()
         refreshMarks()
         refreshSites()
         loadAssignments(sync = true)
+        recompute()
     }
 
     /**
@@ -214,6 +219,7 @@ class HomeViewModel(
             marks.isSyncing ||
             marks.grades.isLoading ||
             isLoadingAssignments
+        if (!syncing) userRefreshing = false
         val hasAnyData = attendanceReport != null ||
             marks.report != null ||
             marks.grades.report != null ||
@@ -228,6 +234,7 @@ class HomeViewModel(
             updates = feed.updates,
             lastSyncedAt = feed.lastSyncedAt,
             isSyncing = syncing,
+            isRefreshing = userRefreshing && syncing,
             isInitialLoading = syncing && !hasAnyData,
         )
     }

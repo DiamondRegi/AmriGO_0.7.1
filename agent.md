@@ -43,7 +43,7 @@ Room local cache  ←  Repository  ←  OkHttp API layer → AUMS portal
 ```
 
 Rules:
-- **Cache-first, refresh-after:** show cached data immediately, then refresh in background.
+- **Cache-first, refresh-after:** show cached data immediately, then refresh in background. Automatic startup/background sync is silent (no pull-to-refresh or “Syncing…” indicator); only explicit pull-to-refresh, retry, or semester-change refreshes use the visible refresh flag.
 - **No WebView.** Call portal endpoints directly and render native UI.
 - Fetch attendance and marks in **parallel**. Sites loads lazily when the Sites tab is first opened.
 - **Sites session:** after CAS login, Sites calls `GET /portal/login` (redirects to `/portal`, sets `SAKAI2SESSIONID`) before portal operations so the portal/Sakai session is valid across renewals; all Sites calls reuse `AuthRepository.currentHttpClient()` and the shared encrypted cookie jar.
@@ -212,6 +212,6 @@ Release signing (local only, never commit):
 - Both match `.gitignore` (`keystore.properties`, `*.jks`). Back up the keystore and passwords safely; every future update for installed classmates must be signed with the same key.
 - Without `keystore.properties`, `app/build.gradle.kts` still configures `release` (R8 + resource shrinking) but leaves it unsigned. With the local file, `assembleRelease` produces the signed `app/build/outputs/apk/release/app-release.apk` (currently ~1.7 MB). Verify with `"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk`.
 - Release builds enable R8 minification and resource shrinking; debug builds use the default debug key. Debug and release installs cannot replace each other, so uninstall one before installing the other.
-- Current version: `versionCode = 61`, `versionName = "0.6.35"`; signed release APK is ~2.4 MB. Unit tests: 165 (`testDebugUnitTest`). Lint passes with 0 errors (21 warnings, 1 hint).
+- Current version: `versionCode = 62`, `versionName = "0.6.36"`; signed release APK is ~2.4 MB. Unit tests: 165 (`testDebugUnitTest`). Lint passes with 0 errors (21 warnings, 1 hint).
 - In-app update config lives in gitignored `local.properties`: `updateRepo=Sehil2006/AmriGO` and `updateToken=<read token>`; `app/build.gradle.kts` bakes them into `BuildConfig.UPDATE_REPO` / `BuildConfig.UPDATE_TOKEN` (never committed). A release must be published on GitHub with an `.apk` asset for the updater to see it; the token embedded in the APK is extractable, so use a fine-grained read-only token scoped to the repo whenever possible. Versions before v0.6.13 have no updater, so v0.6.13 must be installed manually once; later releases appear in-app.
 - GitHub distribution: repo https://github.com/Sehil2006/AmriGO (private), releases under `/releases` with `app-release.apk` asset; push `main` and create a new tag/release per version.

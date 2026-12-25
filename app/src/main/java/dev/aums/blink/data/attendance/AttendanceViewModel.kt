@@ -47,6 +47,7 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
                     report = cached,
                     error = null,
                     isSyncing = true,
+                    isRefreshing = true,
                 )
             }
             fetchReport(semesterId, options)
@@ -57,7 +58,7 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
         syncJob?.cancel()
 
         syncJob = viewModelScope.launch {
-            _state.update { it.copy(isSyncing = true, error = null) }
+            _state.update { it.copy(isSyncing = true, isRefreshing = true, error = null) }
             syncAll(probeKnownEmpty = true)
         }
     }
@@ -77,6 +78,7 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
                     selectedSemesterId = selected,
                     report = repository.cachedReport(selected),
                     isSyncing = true,
+                    isRefreshing = false,
                     error = null,
                 )
             }
@@ -89,7 +91,11 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
             when (val optionsResult = repository.syncSemesters()) {
                 is AttendanceSyncResult.Failure -> {
                     _state.update {
-                        it.copy(isSyncing = false, error = optionsResult.error)
+                        it.copy(
+                            isSyncing = false,
+                            isRefreshing = false,
+                            error = optionsResult.error,
+                        )
                     }
                     return
                 }
@@ -135,7 +141,9 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
 
                     if (probeCandidates.isEmpty()) {
                         if (selected == null) {
-                            _state.update { it.copy(isSyncing = false) }
+                            _state.update {
+                                it.copy(isSyncing = false, isRefreshing = false)
+                            }
                         }
                         return
                     }
@@ -155,7 +163,13 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            _state.update { it.copy(isSyncing = false, error = AttendanceError.UNKNOWN) }
+            _state.update {
+                it.copy(
+                    isSyncing = false,
+                    isRefreshing = false,
+                    error = AttendanceError.UNKNOWN,
+                )
+            }
         }
     }
 
@@ -188,6 +202,7 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
                                     report = report,
                                     error = null,
                                     isSyncing = false,
+                                    isRefreshing = false,
                                 )
                             }
                         } else {
@@ -202,6 +217,7 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
                             it.copy(
                                 error = result.error,
                                 isSyncing = false,
+                                isRefreshing = false,
                             )
                         }
                     }
@@ -211,7 +227,7 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
         }
 
         if (_state.value.selectedSemesterId == null && _state.value.isSyncing) {
-            _state.update { it.copy(isSyncing = false) }
+            _state.update { it.copy(isSyncing = false, isRefreshing = false) }
         }
     }
 
@@ -232,6 +248,7 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
                                 report = result.value,
                                 error = null,
                                 isSyncing = false,
+                                isRefreshing = false,
                             )
                         }
                     }
@@ -243,6 +260,7 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
                             it.copy(
                                 error = result.error,
                                 isSyncing = false,
+                                isRefreshing = false,
                             )
                         }
                     }
@@ -253,7 +271,11 @@ class AttendanceViewModel(private val repository: AttendanceRepository) : ViewMo
         } catch (_: Exception) {
             if (_state.value.selectedSemesterId == semesterId) {
                 _state.update {
-                    it.copy(error = AttendanceError.UNKNOWN, isSyncing = false)
+                    it.copy(
+                        error = AttendanceError.UNKNOWN,
+                        isSyncing = false,
+                        isRefreshing = false,
+                    )
                 }
             }
         }

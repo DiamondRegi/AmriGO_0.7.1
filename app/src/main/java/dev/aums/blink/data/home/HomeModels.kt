@@ -114,5 +114,6 @@ data class HomeUiState(
     val updates: List<HomeFeedItem> = emptyList(),
     val lastSyncedAt: Long? = null,
     val isSyncing: Boolean = true,
+    val isRefreshing: Boolean = false,
     val isInitialLoading: Boolean = true,
 )

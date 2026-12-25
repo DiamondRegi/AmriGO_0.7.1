@@ -35,6 +35,8 @@ data class SitesUiState(
     val terms: List<SiteTerm> = emptyList(),
     val selectedTermTitle: String? = null,
     val isLoadingSites: Boolean = true,
+    /** True only for user-initiated list refreshes; silent first-load sync stays false. */
+    val isRefreshing: Boolean = false,
     val sitesError: SitesError? = null,
     val sitesErrorMessage: String? = null,
     val selectedSite: CourseSite? = null,
@@ -133,6 +135,7 @@ class SitesViewModel(
         _state.update {
             it.copy(
                 isLoadingSites = true,
+                isRefreshing = true,
                 sitesError = null,
                 sitesErrorMessage = null,
             )
@@ -178,6 +181,7 @@ class SitesViewModel(
                                     it.selectedTermTitle,
                                 ),
                                 isLoadingSites = false,
+                                isRefreshing = false,
                                 sitesError = null,
                                 sitesErrorMessage = null,
                             )
@@ -188,6 +192,7 @@ class SitesViewModel(
                         _state.update {
                             it.copy(
                                 isLoadingSites = false,
+                                isRefreshing = false,
                                 sitesError = result.error,
                                 sitesErrorMessage = result.message,
                             )
@@ -198,7 +203,11 @@ class SitesViewModel(
                 throw cancelled
             } catch (_: Exception) {
                 _state.update {
-                    it.copy(isLoadingSites = false, sitesError = SitesError.UNKNOWN)
+                    it.copy(
+                        isLoadingSites = false,
+                        isRefreshing = false,
+                        sitesError = SitesError.UNKNOWN,
+                    )
                 }
             }
         }
@@ -659,6 +668,7 @@ class SitesViewModel(
                     terms = state.terms,
                     selectedTermTitle = state.selectedTermTitle,
                     isLoadingSites = state.isLoadingSites,
+                    isRefreshing = state.isRefreshing,
                     sitesError = state.sitesError,
                     sitesErrorMessage = state.sitesErrorMessage,
                     selectedAssignmentUrl = detailUrl,
@@ -700,6 +710,7 @@ class SitesViewModel(
                         termTitle ?: state.selectedTermTitle,
                     ),
                     isLoadingSites = false,
+                    isRefreshing = false,
                     sitesError = null,
                     sitesErrorMessage = null,
                     selectedSite = site,

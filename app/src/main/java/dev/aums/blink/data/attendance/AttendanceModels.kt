@@ -45,6 +45,8 @@ data class AttendanceUiState(
     val selectedSemesterId: String? = null,
     val report: AttendanceReport? = null,
     val isSyncing: Boolean = true,
+    /** True only for user-initiated refreshes; silent startup sync stays false. */
+    val isRefreshing: Boolean = false,
     val error: AttendanceError? = null,
 )
 

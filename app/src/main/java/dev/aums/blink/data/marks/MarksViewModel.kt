@@ -79,6 +79,7 @@ class MarksViewModel(
                     report = cached,
                     error = null,
                     isSyncing = true,
+                    isRefreshing = true,
                 )
             }
             fetchReport(semesterId, options)
@@ -94,7 +95,7 @@ class MarksViewModel(
         syncJob?.cancel()
 
         syncJob = viewModelScope.launch {
-            _state.update { it.copy(isSyncing = true, error = null) }
+            _state.update { it.copy(isSyncing = true, isRefreshing = true, error = null) }
             syncAll(probeKnownEmpty = true)
         }
     }
@@ -211,6 +212,7 @@ class MarksViewModel(
                     selectedSemesterId = selected,
                     report = repository.cachedReport(selected),
                     isSyncing = true,
+                    isRefreshing = false,
                     error = null,
                 )
             }
@@ -223,7 +225,11 @@ class MarksViewModel(
             when (val optionsResult = repository.syncSemesters()) {
                 is MarksSyncResult.Failure -> {
                     _state.update {
-                        it.copy(isSyncing = false, error = optionsResult.error)
+                        it.copy(
+                            isSyncing = false,
+                            isRefreshing = false,
+                            error = optionsResult.error,
+                        )
                     }
                     return
                 }
@@ -271,7 +277,7 @@ class MarksViewModel(
                         if (selected == null) {
                             selectFallbackSemester(allOptions, publishedIds)
                         } else {
-                            _state.update { it.copy(isSyncing = false) }
+                            _state.update { it.copy(isSyncing = false, isRefreshing = false) }
                         }
                         return
                     }
@@ -291,7 +297,13 @@ class MarksViewModel(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            _state.update { it.copy(isSyncing = false, error = MarksError.UNKNOWN) }
+            _state.update {
+                it.copy(
+                    isSyncing = false,
+                    isRefreshing = false,
+                    error = MarksError.UNKNOWN,
+                )
+            }
         }
     }
 
@@ -322,6 +334,7 @@ class MarksViewModel(
                                     report = report,
                                     error = null,
                                     isSyncing = false,
+                                    isRefreshing = false,
                                 )
                             }
                         } else {
@@ -336,6 +349,7 @@ class MarksViewModel(
                             it.copy(
                                 error = result.error,
                                 isSyncing = false,
+                                isRefreshing = false,
                             )
                         }
                     }
@@ -370,6 +384,7 @@ class MarksViewModel(
                     report.semesterId == fallback?.id
                 },
                 isSyncing = false,
+                isRefreshing = false,
             )
         }
     }
@@ -391,6 +406,7 @@ class MarksViewModel(
                                 report = result.value,
                                 error = null,
                                 isSyncing = false,
+                                isRefreshing = false,
                             )
                         }
                     }
@@ -402,6 +418,7 @@ class MarksViewModel(
                             it.copy(
                                 error = result.error,
                                 isSyncing = false,
+                                isRefreshing = false,
                             )
                         }
                     }
@@ -412,7 +429,11 @@ class MarksViewModel(
         } catch (_: Exception) {
             if (_state.value.selectedSemesterId == semesterId) {
                 _state.update {
-                    it.copy(error = MarksError.UNKNOWN, isSyncing = false)
+                    it.copy(
+                        error = MarksError.UNKNOWN,
+                        isSyncing = false,
+                        isRefreshing = false,
+                    )
                 }
             }
         }

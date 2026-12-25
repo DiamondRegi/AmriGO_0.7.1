@@ -66,6 +66,8 @@ data class MarksUiState(
     val selectedSemesterId: String? = null,
     val report: MarksReport? = null,
     val isSyncing: Boolean = true,
+    /** True only for user-initiated refreshes; silent startup sync stays false. */
+    val isRefreshing: Boolean = false,
     val error: MarksError? = null,
     val section: MarksSection = MarksSection.MARKS,
     val grades: GradesUiState = GradesUiState(),

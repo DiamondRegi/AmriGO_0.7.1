@@ -110,7 +110,7 @@ fun AttendanceScreen(
         }
 
         AmriGoPullToRefreshBox(
-            isRefreshing = state.isSyncing && state.report != null,
+            isRefreshing = state.isRefreshing && state.report != null,
             onRefresh = onRefresh,
             modifier = Modifier
                 .fillMaxWidth()

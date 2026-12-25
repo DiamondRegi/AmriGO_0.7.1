@@ -165,7 +165,7 @@ fun MarksScreen(
 
         AmriGoPullToRefreshBox(
             isRefreshing = when (state.section) {
-                MarksSection.MARKS -> state.isSyncing && state.report != null
+                MarksSection.MARKS -> state.isRefreshing && state.report != null
                 MarksSection.GRADES -> state.grades.isLoading && state.grades.report != null
             },
             onRefresh = onRefresh,

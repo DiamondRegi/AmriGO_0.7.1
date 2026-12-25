@@ -690,7 +690,7 @@ private fun SitesListPane(
     val chipLabels = SiteTermSelection.chipLabels(state.terms, currentSemesterLabel)
 
     AmriGoPullToRefreshBox(
-        isRefreshing = state.isLoadingSites && state.terms.isNotEmpty(),
+        isRefreshing = state.isRefreshing && state.terms.isNotEmpty(),
         onRefresh = actions.refreshSites,
         modifier = Modifier.fillMaxSize(),
     ) {

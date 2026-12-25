@@ -238,7 +238,7 @@ fun HomeScreen(
 
         Column(modifier = Modifier.fillMaxSize()) {
             AmriGoPullToRefreshBox(
-                isRefreshing = state.isSyncing && !state.isInitialLoading,
+                isRefreshing = state.isRefreshing && !state.isInitialLoading,
                 onRefresh = onRefresh,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -307,7 +307,7 @@ fun HomeScreen(
 
                     item(key = "updates-header") {
                         UpdatesHeader(
-                            isSyncing = state.isSyncing,
+                            isSyncing = state.isRefreshing,
                             updatedLabel = HomeFeedBuilder.updatedLabel(now, state.lastSyncedAt),
                         )
                     }
