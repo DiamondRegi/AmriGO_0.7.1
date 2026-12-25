@@ -20,5 +20,7 @@ sealed interface AuthState {
 
     data class SignedIn(
         val username: String,
+        /** True when startup could not reach the portal and the shell is running from cache. */
+        val offline: Boolean = false,
     ) : AuthState
 }

@@ -1,6 +1,5 @@
 package dev.aums.blink.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -81,6 +80,7 @@ import dev.aums.blink.data.profile.StudentProfile
 import dev.aums.blink.ui.components.StudentAvatar
 import dev.aums.blink.ui.home.LocalUsernameDecodeState
 import dev.aums.blink.ui.home.rememberUsernameDecodeState
+import dev.aums.blink.ui.settings.SettingsLayer
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
 import dev.chrisbanes.haze.hazeSource
@@ -176,16 +176,17 @@ fun BlinkApp(
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(BlinkTab.Home) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsChromeHidden by remember { mutableStateOf(false) }
     var showProfileSheet by rememberSaveable { mutableStateOf(false) }
-    val detailOpen = detailChromeHidden
+    val detailOpen = detailChromeHidden || settingsChromeHidden
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
-    // Hoisted above the settings branch so Home's collapse latch and flight
-    // geometry survive route swaps without recomposing the shell. Opening
-    // Settings disposes the pager shell (including Home's LazyListState), so
-    // it remounts Home at the top; reset the latch/flight at the same time so
-    // the first frame back never shows a stale collapsed bar or duplicate
-    // flying avatar over the fresh Home hero.
+    // Settings opens as a full-screen layer above the retained shell, the same
+    // way the course-credits page and Sites detail stack do, so the shell
+    // keeps its scroll position and the top bar / tab pill return on the first
+    // frame of a close while the outgoing layer finishes its exit motion.
+    val settingsForwardMotion = remember { DetailForwardMotion() }
+
     val avatarFlight = remember { HomeAvatarFlightState() }
     val homeTitleCollapsed = remember { mutableStateOf(false) }
     val usernameDecodeState = rememberUsernameDecodeState()
@@ -193,258 +194,263 @@ fun BlinkApp(
     val displayName = profile?.name?.takeIf { it.isNotBlank() } ?: username
 
     val openSettings = {
-        homeTitleCollapsed.value = false
-        avatarFlight.progressSource = null
-        avatarFlight.startCenter = null
         showSettings = true
     }
 
-    if (showSettings) {
-        BackHandler { showSettings = false }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(AmriGo.Surface),
-        ) {
-            settingsContent(
-                { showSettings = false },
-                { showProfileSheet = true },
-            )
-        }
-    } else {
-        val pagerState = rememberPagerState(
-            initialPage = selectedTab.ordinal,
-            pageCount = { BlinkTab.entries.size },
-        )
-        val hazeState = rememberHazeState()
-        var pendingProgrammaticPage by remember { mutableStateOf<Int?>(null) }
+    val pagerState = rememberPagerState(
+        initialPage = selectedTab.ordinal,
+        pageCount = { BlinkTab.entries.size },
+    )
+    val hazeState = rememberHazeState()
+    var pendingProgrammaticPage by remember { mutableStateOf<Int?>(null) }
 
-        val density = LocalDensity.current
-        val shrinkThresholdPx = remember(density) { with(density) { 24.dp.toPx() } }
-        val shrinkState = remember(shrinkThresholdPx) {
-            TabBarShrinkState(shrinkThresholdPx)
-        }
-        val compactState = remember { mutableStateOf(false) }
-        val nestedScrollConnection = remember(shrinkThresholdPx) {
-            object : NestedScrollConnection {
-                override fun onPostScroll(
-                    consumed: Offset,
-                    available: Offset,
-                    source: NestedScrollSource,
-                ): Offset {
-                    if (consumed.y != 0f) {
-                        compactState.value = shrinkState.onVerticalScroll(consumed.y)
-                    }
-                    return Offset.Zero
+    val density = LocalDensity.current
+    val shrinkThresholdPx = remember(density) { with(density) { 24.dp.toPx() } }
+    val shrinkState = remember(shrinkThresholdPx) {
+        TabBarShrinkState(shrinkThresholdPx)
+    }
+    val compactState = remember { mutableStateOf(false) }
+    val nestedScrollConnection = remember(shrinkThresholdPx) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (consumed.y != 0f) {
+                    compactState.value = shrinkState.onVerticalScroll(consumed.y)
                 }
+                return Offset.Zero
             }
         }
-        val navBarBottom = WindowInsets.navigationBars
-            .asPaddingValues()
-            .calculateBottomPadding()
-        val tabBarBottomInset = blinkTabBarBottomInset(navBarBottom)
-        val compact = compactState.value
-        var topBarAvatarCenter by remember { mutableStateOf<Offset?>(null) }
-        val pagerSettledOnHome by remember(pagerState) {
-            derivedStateOf {
-                pagerState.settledPage == BlinkTab.Home.ordinal &&
-                    pagerState.currentPage == BlinkTab.Home.ordinal &&
-                    pagerState.currentPageOffsetFraction == 0f
-            }
-        }
-        val homeSettled = selectedTab == BlinkTab.Home && pagerSettledOnHome
-        val onHome = selectedTab == BlinkTab.Home
-
-        // Switches between AmriGO+gear and name+avatar only when Home is
-        // collapsed past the hysteresis thresholds; there is no alpha tween,
-        // so slow scrolling or wobbling around the boundary never ghosts the
-        // fixed bar. The avatar itself is handed off continuously by the
-        // flight overlay below.
-        HomeTitleLatchSync(
-            flight = avatarFlight,
-            onHome = onHome,
-            collapsedState = homeTitleCollapsed,
-        )
-
-        // Tab clicks/deep links drive the pager; stopped swipes reconcile back.
-        LaunchedEffect(selectedTab) {
-            shrinkState.reset()
-            compactState.value = false
-            val target = selectedTab.ordinal
-            if (pagerState.isScrollInProgress) return@LaunchedEffect
-            if (pagerState.currentPage == target &&
+    }
+    val navBarBottom = WindowInsets.navigationBars
+        .asPaddingValues()
+        .calculateBottomPadding()
+    val tabBarBottomInset = blinkTabBarBottomInset(navBarBottom)
+    val compact = compactState.value
+    var topBarAvatarCenter by remember { mutableStateOf<Offset?>(null) }
+    val pagerSettledOnHome by remember(pagerState) {
+        derivedStateOf {
+            pagerState.settledPage == BlinkTab.Home.ordinal &&
+                pagerState.currentPage == BlinkTab.Home.ordinal &&
                 pagerState.currentPageOffsetFraction == 0f
-            ) {
-                return@LaunchedEffect
-            }
-            pendingProgrammaticPage = target
-            try {
-                pagerState.animateScrollToPage(target)
-            } finally {
-                pendingProgrammaticPage = null
-            }
         }
-        LaunchedEffect(pagerState) {
-            snapshotFlow { pagerState.currentPage }.collect { page ->
-                if (pendingProgrammaticPage == null) {
-                    val tab = BlinkTab.entries.getOrNull(page) ?: return@collect
-                    if (selectedTab != tab) selectedTab = tab
-                }
-            }
-        }
-        LaunchedEffect(pagerState) {
-            snapshotFlow { pagerState.isScrollInProgress }.collect { scrolling ->
-                if (!scrolling && pendingProgrammaticPage == null) {
-                    val tab = BlinkTab.entries.getOrNull(pagerState.currentPage)
-                        ?: return@collect
-                    if (selectedTab != tab) selectedTab = tab
-                }
-            }
-        }
+    }
+    val homeSettled = selectedTab == BlinkTab.Home && pagerSettledOnHome
+    val onHome = selectedTab == BlinkTab.Home
 
+    // Switches between AmriGO+gear and name+avatar only when Home is
+    // collapsed past the hysteresis thresholds; there is no alpha tween,
+    // so slow scrolling or wobbling around the boundary never ghosts the
+    // fixed bar. The avatar itself is handed off continuously by the
+    // flight overlay below.
+    HomeTitleLatchSync(
+        flight = avatarFlight,
+        onHome = onHome,
+        collapsedState = homeTitleCollapsed,
+    )
+
+    // Tab clicks/deep links drive the pager; stopped swipes reconcile back.
+    LaunchedEffect(selectedTab) {
+        shrinkState.reset()
+        compactState.value = false
+        val target = selectedTab.ordinal
+        if (pagerState.isScrollInProgress) return@LaunchedEffect
+        if (pagerState.currentPage == target &&
+            pagerState.currentPageOffsetFraction == 0f
+        ) {
+            return@LaunchedEffect
+        }
+        pendingProgrammaticPage = target
+        try {
+            pagerState.animateScrollToPage(target)
+        } finally {
+            pendingProgrammaticPage = null
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.currentPage }.collect { page ->
+            if (pendingProgrammaticPage == null) {
+                val tab = BlinkTab.entries.getOrNull(page) ?: return@collect
+                if (selectedTab != tab) selectedTab = tab
+            }
+        }
+    }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.isScrollInProgress }.collect { scrolling ->
+            if (!scrolling && pendingProgrammaticPage == null) {
+                val tab = BlinkTab.entries.getOrNull(pagerState.currentPage)
+                    ?: return@collect
+                if (selectedTab != tab) selectedTab = tab
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(AmriGo.Surface),
+    ) {
+        // The outgoing shell follows Material's shared-axis X forward
+        // transition (30dp slide + fade-through). Detail layers live in
+        // the sibling overlay below so they are never transformed here.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(AmriGo.Surface),
+                .graphicsLayer {
+                    val motion = detailForwardMotion?.takeIf { it.isDriving }
+                        ?: settingsForwardMotion.takeIf { it.isDriving }
+                    if (motion != null) {
+                        val open = motion.progress
+                        val slideSign =
+                            DetailBackMotion.forwardSlideSign(isRtl)
+                        alpha = DetailBackMotion.outgoingAlpha(open)
+                        translationX =
+                            DetailBackMotion.outgoingSlideFraction(open) *
+                                DetailBackMotion.FORWARD_SLIDE_DISTANCE_DP.dp.toPx() *
+                                slideSign
+                    }
+                },
         ) {
-            // The outgoing shell follows Material's shared-axis X forward
-            // transition (30dp slide + fade-through). Detail layers live in
-            // the sibling overlay below so they are never transformed here.
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        val motion = detailForwardMotion
-                        if (motion != null && motion.isDriving) {
-                            val open = motion.progress
-                            val slideSign =
-                                DetailBackMotion.forwardSlideSign(isRtl)
-                            alpha = DetailBackMotion.outgoingAlpha(open)
-                            translationX =
-                                DetailBackMotion.outgoingSlideFraction(open) *
-                                    DetailBackMotion.FORWARD_SLIDE_DISTANCE_DP.dp.toPx() *
-                                    slideSign
-                        }
-                    },
+                    .background(AmriGo.Surface),
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(AmriGo.Surface),
+                // Shared top bar stays fixed while the pages below swipe. Sites
+                // detail and the Marks course-credits page are full-screen and
+                // hide both bars.
+                if (!detailOpen) {
+                    AmriGoTopBar(
+                        name = displayName,
+                        photo = photo,
+                        onHome = onHome,
+                        homeSettled = homeSettled,
+                        collapsedState = homeTitleCollapsed,
+                        flight = avatarFlight,
+                        onOpenProfile = { showProfileSheet = true },
+                        onOpenSettings = openSettings,
+                        onAvatarPositioned = { center ->
+                            if (topBarAvatarCenter != center) topBarAvatarCenter = center
+                        },
+                    )
+                }
+                CompositionLocalProvider(
+                    LocalBlinkTabBarBottomInset provides
+                        if (detailOpen) navBarBottom else tabBarBottomInset,
+                    LocalBlinkTopBarAvatarCenter provides topBarAvatarCenter,
+                    LocalHomeAvatarFlight provides avatarFlight,
+                    LocalBlinkHomeSettled provides homeSettled,
+                    LocalUsernameDecodeState provides usernameDecodeState,
                 ) {
-                    // Shared top bar stays fixed while the pages below swipe. Sites
-                    // detail and the Marks course-credits page are full-screen and
-                    // hide both bars.
-                    if (!detailOpen) {
-                        AmriGoTopBar(
-                            name = displayName,
-                            photo = photo,
-                            onHome = onHome,
-                            homeSettled = homeSettled,
-                            collapsedState = homeTitleCollapsed,
-                            flight = avatarFlight,
-                            onOpenProfile = { showProfileSheet = true },
-                            onOpenSettings = openSettings,
-                            onAvatarPositioned = { center ->
-                                if (topBarAvatarCenter != center) topBarAvatarCenter = center
-                            },
-                        )
-                    }
-                    CompositionLocalProvider(
-                        LocalBlinkTabBarBottomInset provides
-                            if (detailOpen) navBarBottom else tabBarBottomInset,
-                        LocalBlinkTopBarAvatarCenter provides topBarAvatarCenter,
-                        LocalHomeAvatarFlight provides avatarFlight,
-                        LocalBlinkHomeSettled provides homeSettled,
-                        LocalUsernameDecodeState provides usernameDecodeState,
-                    ) {
-                        HorizontalPager(
-                            state = pagerState,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f)
-                                .hazeSource(hazeState)
-                                .nestedScroll(nestedScrollConnection),
-                            userScrollEnabled = !detailOpen,
-                        ) { page ->
-                            val tab = BlinkTab.entries[page]
-                            CompositionLocalProvider(
-                                LocalBlinkTabActive provides (selectedTab == tab),
-                            ) {
-                                when (tab) {
-                                    BlinkTab.Home -> Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(AmriGo.Surface),
-                                    ) {
-                                        homeContent(
-                                            { showProfileSheet = true },
-                                            { selected -> selectedTab = selected },
-                                        )
-                                    }
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .hazeSource(hazeState)
+                            .nestedScroll(nestedScrollConnection),
+                        userScrollEnabled = !detailOpen,
+                    ) { page ->
+                        val tab = BlinkTab.entries[page]
+                        CompositionLocalProvider(
+                            LocalBlinkTabActive provides (selectedTab == tab),
+                        ) {
+                            when (tab) {
+                                BlinkTab.Home -> Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(AmriGo.Surface),
+                                ) {
+                                    homeContent(
+                                        { showProfileSheet = true },
+                                        { selected -> selectedTab = selected },
+                                    )
+                                }
 
-                                    BlinkTab.Attendance -> Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(AmriGo.Surface),
-                                    ) {
-                                        attendanceContent()
-                                    }
+                                BlinkTab.Attendance -> Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(AmriGo.Surface),
+                                ) {
+                                    attendanceContent()
+                                }
 
-                                    BlinkTab.Marks -> Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(AmriGo.Surface),
-                                    ) {
-                                        marksContent()
-                                    }
+                                BlinkTab.Marks -> Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(AmriGo.Surface),
+                                ) {
+                                    marksContent()
+                                }
 
-                                    BlinkTab.Sites -> Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(AmriGo.Surface),
-                                    ) {
-                                        sitesContent()
-                                    }
+                                BlinkTab.Sites -> Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(AmriGo.Surface),
+                                ) {
+                                    sitesContent()
                                 }
                             }
                         }
                     }
                 }
-
-                HomeFlyingAvatarHost(
-                    flight = avatarFlight,
-                    onHome = homeSettled,
-                    endCenter = topBarAvatarCenter,
-                    photo = photo,
-                    name = displayName,
-                    onOpenProfile = { showProfileSheet = true },
-                    modifier = Modifier.align(Alignment.TopStart),
-                )
-
-                if (!detailOpen) {
-                    BlinkTabBar(
-                        selected = selectedTab,
-                        hazeState = hazeState,
-                        position = {
-                            pagerState.currentPage + pagerState.currentPageOffsetFraction
-                        },
-                        isScrollInProgress = { pagerState.isScrollInProgress },
-                        compact = compact,
-                        onSelect = { tab -> selectedTab = tab },
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-                }
             }
 
-            // Full-screen detail layers render above the restored shell chrome,
-            // so the top bar and tab pill can return on the first frame of a
-            // close while the outgoing page finishes its exit motion on top.
-            CompositionLocalProvider(
-                LocalBlinkTabBarBottomInset provides
-                    if (detailOpen) navBarBottom else tabBarBottomInset,
-            ) {
-                overlayContent()
+            HomeFlyingAvatarHost(
+                flight = avatarFlight,
+                onHome = homeSettled,
+                endCenter = topBarAvatarCenter,
+                photo = photo,
+                name = displayName,
+                onOpenProfile = { showProfileSheet = true },
+                modifier = Modifier.align(Alignment.TopStart),
+            )
+
+            if (!detailOpen) {
+                BlinkTabBar(
+                    selected = selectedTab,
+                    hazeState = hazeState,
+                    position = {
+                        pagerState.currentPage + pagerState.currentPageOffsetFraction
+                    },
+                    isScrollInProgress = { pagerState.isScrollInProgress },
+                    compact = compact,
+                    onSelect = { tab -> selectedTab = tab },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        }
+
+        // Full-screen detail layers render above the restored shell chrome,
+        // so the top bar and tab pill can return on the first frame of a
+        // close while the outgoing page finishes its exit motion on top.
+        CompositionLocalProvider(
+            LocalBlinkTabBarBottomInset provides
+                if (detailOpen) navBarBottom else tabBarBottomInset,
+        ) {
+            overlayContent()
+            if (showSettings) {
+                SettingsLayer(
+                    forwardMotion = settingsForwardMotion,
+                    onOpenFinished = {
+                        settingsChromeHidden = true
+                        settingsForwardMotion.reset()
+                    },
+                    onExitStarted = {
+                        settingsChromeHidden = false
+                        settingsForwardMotion.reset()
+                    },
+                    onClose = {
+                        showSettings = false
+                        settingsChromeHidden = false
+                        settingsForwardMotion.reset()
+                    },
+                    onOpenProfile = { showProfileSheet = true },
+                ) { onBack, onOpenProfile ->
+                    settingsContent(onBack, onOpenProfile)
+                }
             }
         }
     }

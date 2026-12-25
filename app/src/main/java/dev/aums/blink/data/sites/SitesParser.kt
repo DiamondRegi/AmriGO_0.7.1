@@ -73,7 +73,7 @@ object SitesParser {
         for (anchor in menu.select("a[href]")) {
             val label = normalize(anchor.text())
             val absolute = anchor.absUrl("href").ifBlank { anchor.attr("href") }
-            if (absolute.isBlank()) continue
+            if (absolute.isBlank() || !isHttpsUrl(absolute)) continue
             when {
                 label.equals("Resources", ignoreCase = true) && resourcesUrl == null ->
                     resourcesUrl = absolute
@@ -97,7 +97,7 @@ object SitesParser {
                 ?.resolve(rawLink)
                 ?.toString()
                 ?: rawLink
-            if (absolute.isBlank()) continue
+            if (absolute.isBlank() || !isHttpsUrl(absolute)) continue
             when {
                 label.equals("Resources", ignoreCase = true) && resourcesUrl == null ->
                     resourcesUrl = absolute
@@ -144,6 +144,8 @@ object SitesParser {
 
                 else -> baseHttpUrl?.resolve(href)?.toString() ?: href
             }
+            // Portal links must stay on HTTPS; cleartext URLs are dropped.
+            if (!isHttpsUrl(absoluteUrl)) return@mapNotNull null
             val isFolder = li.hasClass("folder") ||
                 li.hasAttr("data-url") ||
                 anchor?.hasClass("folder") == true ||
@@ -210,7 +212,8 @@ object SitesParser {
                     status = cells.getOrElse(columns.status) { "" },
                     openDate = columns.open?.let { cells.getOrNull(it) }.orEmpty(),
                     dueDate = columns.due?.let { cells.getOrNull(it) }.orEmpty(),
-                    detailUrl = anchor.absUrl("href").ifBlank { href },
+                    detailUrl = anchor.absUrl("href").ifBlank { href }
+                        .takeIf { isHttpsUrl(it) } ?: continue,
                 )
             }
             return assignments
@@ -303,7 +306,7 @@ object SitesParser {
         val csrf = fields["sakai_csrf_token"]
             ?: form.selectFirst("input[name=sakai_csrf_token]")?.attr("value")
         val actionUrl = form.absUrl("action").ifBlank { form.attr("action").trim() }
-        if (actionUrl.isBlank()) return null
+        if (actionUrl.isBlank() || !isHttpsUrl(actionUrl)) return null
 
         return SubmissionForm(
             actionUrl = actionUrl,
@@ -423,6 +426,7 @@ object SitesParser {
                     val name = normalize(anchor.text())
                     if (name.isBlank()) continue
                     val url = anchor.absUrl("href").ifBlank { href }
+                        .takeIf { isHttpsUrl(it) } ?: continue
                     val meta = row.selectFirst(".textPanelFooter")?.let { cleanMeta(it.text()) }
                     attachments += SiteAttachment(
                         name = name,
@@ -481,6 +485,7 @@ object SitesParser {
             val name = normalize(anchor.text())
             if (name.isBlank()) return@mapNotNull null
             val url = anchor.absUrl("href").ifBlank { href }
+                .takeIf { isHttpsUrl(it) } ?: return@mapNotNull null
             val meta = item.selectFirst(".textPanelFooter")?.let { cleanMeta(it.text()) }
             SiteAttachment(name = name, url = url, meta = meta)
         }.distinctBy { attachment -> attachment.url }
@@ -531,6 +536,10 @@ object SitesParser {
                 candidate.any(Char::isLetter) &&
                 candidate.any(Char::isDigit)
         }
+
+    /** Only HTTPS URLs are kept; portal content is never fetched over cleartext. */
+    private fun isHttpsUrl(url: String): Boolean =
+        url.startsWith("https://", ignoreCase = true)
 
     private fun relativeContentPath(url: String): String {
         val httpUrl = url.toHttpUrlOrNull() ?: return ""

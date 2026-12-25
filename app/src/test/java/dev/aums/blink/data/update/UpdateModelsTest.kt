@@ -102,6 +102,45 @@ class UpdateModelsTest {
     }
 
     @Test
+    fun parse_readsAssetSha256Digest() {
+        val json = """
+            {
+              "tag_name": "v0.6.38",
+              "assets": [
+                {
+                  "name": "AmriGO-v0.6.38.apk",
+                  "url": "https://api.github.com/repos/Sehil2006/AmriGO/releases/assets/9",
+                  "size": 2466022,
+                  "digest": "sha256:DB9BB0F0650F9CA02DA62E23C96F575A1B4E5C3F5FD2578E999BA6628FF66431"
+                }
+              ]
+            }
+        """.trimIndent()
+        val release = UpdateReleaseParser.parse(json)!!
+        assertEquals(
+            "db9bb0f0650f9ca02da62e23c96f575a1b4e5c3f5fd2578e999ba6628ff66431",
+            release.apkSha256,
+        )
+    }
+
+    @Test
+    fun parse_missingOrMalformedDigestIsNull() {
+        val json = """
+            {
+              "tag_name": "v0.6.38",
+              "assets": [
+                {
+                  "name": "AmriGO.apk",
+                  "url": "https://api.github.com/repos/Sehil2006/AmriGO/releases/assets/9",
+                  "digest": "sha256:nothex"
+                }
+              ]
+            }
+        """.trimIndent()
+        assertNull(UpdateReleaseParser.parse(json)!!.apkSha256)
+    }
+
+    @Test
     fun formatApkSize_formatsMegabytesAndKilobytes() {
         assertEquals("2.2 MB", formatApkSize(2_307_989L))
         assertEquals("0.5 MB", formatApkSize(500_000L))

@@ -7,7 +7,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,10 +59,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -96,6 +94,7 @@ private val ControlShape = RoundedCornerShape(16.dp)
 fun SettingsScreen(
     username: String,
     state: SettingsUiState,
+    semesterLabel: String? = null,
     onBack: () -> Unit,
     onOpenProfile: () -> Unit,
     onLogout: () -> Unit,
@@ -139,34 +138,20 @@ fun SettingsScreen(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.amrigo_emblem),
-                    contentDescription = null,
-                    modifier = Modifier.size(28.dp),
-                )
-                Text(
-                    text = displayName,
-                    style = AmriGoType.Wordmark,
-                    color = AmriGo.OnSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .clickable(role = Role.Button, onClick = onOpenProfile)
-                    .semantics { contentDescription = "Open profile menu" },
-            ) {
-                StudentAvatar(photo = state.photo, name = displayName, size = 36.dp)
-            }
+            Image(
+                painter = painterResource(R.drawable.amrigo_emblem),
+                contentDescription = null,
+                modifier = Modifier.size(28.dp),
+            )
+            Text(
+                text = "AmriGO",
+                style = AmriGoType.Wordmark,
+                color = AmriGo.OnSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
         Spacer(Modifier.height(20.dp))
@@ -216,6 +201,7 @@ fun SettingsScreen(
         AccountCard(
             username = username,
             state = state,
+            semesterLabel = semesterLabel,
             onLogout = onLogout,
         )
 
@@ -273,6 +259,7 @@ fun SettingsScreen(
 private fun AccountCard(
     username: String,
     state: SettingsUiState,
+    semesterLabel: String?,
     onLogout: () -> Unit,
 ) {
     val profile = state.profile
@@ -289,13 +276,22 @@ private fun AccountCard(
                     color = AmriGo.OnSurfaceVariant,
                 )
                 Spacer(Modifier.height(2.dp))
-                Text(
-                    text = displayName,
-                    style = AmriGoType.Title,
-                    color = AmriGo.OnSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = displayName,
+                        style = AmriGoType.Title,
+                        color = AmriGo.OnSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (!semesterLabel.isNullOrBlank()) {
+                        SemesterTagPill(label = semesterLabel)
+                    }
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -311,8 +307,6 @@ private fun AccountCard(
                         value = ProgramBranchFormatter.format(profile.programBranch),
                     )
                 }
-                Spacer(Modifier.height(8.dp))
-                ProfileRow(label = "AUMS username", value = username)
             }
 
             else -> {
@@ -321,8 +315,6 @@ private fun AccountCard(
                     style = AmriGoType.BodySmall,
                     color = AmriGo.OnSurfaceVariant,
                 )
-                Spacer(Modifier.height(8.dp))
-                ProfileRow(label = "AUMS username", value = username)
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -351,6 +343,24 @@ private fun AccountCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun SemesterTagPill(label: String) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = AmriGo.Primary.copy(alpha = 0.14f),
+        contentColor = AmriGo.Primary,
+        border = BorderStroke(1.dp, AmriGo.Primary.copy(alpha = 0.24f)),
+    ) {
+        Text(
+            text = label,
+            style = AmriGoType.Caption.copy(fontWeight = FontWeight.Bold),
+            color = AmriGo.Primary,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+        )
     }
 }
 

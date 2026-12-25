@@ -242,6 +242,24 @@ class SitesParserTest {
     }
 
     @Test
+    fun `parseResourceDirectory drops cleartext links`() {
+        val html = """
+            <div class="directoryIndex">
+              <ul>
+                <li class="file"><a href="http://aumsam.amrita.edu/access/content/group/65024/secret.pdf">secret.pdf</a></li>
+                <li class="file"><a href="https://aumsam.amrita.edu/access/content/group/65024/ok.pdf">ok.pdf</a></li>
+              </ul>
+            </div>
+        """.trimIndent()
+        val root = SitesParser.parseResourceDirectory(
+            html = html,
+            baseUrl = "$base/access/content/group/65024/",
+        )!!
+        assertEquals(listOf("ok.pdf"), root.entries.map { it.name })
+        assertTrue(root.entries.all { it.url.startsWith("https://") })
+    }
+
+    @Test
     fun `parseResourceDirectory returns empty entries for empty folder`() {
         val empty = SitesParser.parseResourceDirectory(
             html = """

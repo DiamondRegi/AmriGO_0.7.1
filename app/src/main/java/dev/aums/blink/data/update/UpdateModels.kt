@@ -15,6 +15,8 @@ data class UpdateRelease(
     val apkUrl: String,
     val apkName: String,
     val apkSizeBytes: Long?,
+    /** Lowercase hex SHA-256 from the GitHub asset `digest`, when published. */
+    val apkSha256: String? = null,
 )
 
 data class UpdateUiState(
@@ -77,6 +79,7 @@ object UpdateReleaseParser {
         var apkUrl: String? = null
         var apkName: String? = null
         var apkSize: Long? = null
+        var apkSha256: String? = null
         for (index in 0 until assets.length()) {
             val asset = assets.optJSONObject(index) ?: continue
             val name = asset.optString("name")
@@ -87,6 +90,12 @@ object UpdateReleaseParser {
             apkUrl = url
             apkName = name
             apkSize = asset.optLong("size").takeIf { it > 0L }
+            apkSha256 = asset.optString("digest")
+                .trim()
+                .takeIf { it.startsWith("sha256:", ignoreCase = true) }
+                ?.substringAfter(':')
+                ?.lowercase()
+                ?.takeIf { it.length == 64 }
             break
         }
         if (apkUrl == null || apkName == null) return null
@@ -100,6 +109,7 @@ object UpdateReleaseParser {
             apkUrl = apkUrl,
             apkName = apkName,
             apkSizeBytes = apkSize,
+            apkSha256 = apkSha256,
         )
     }
 }

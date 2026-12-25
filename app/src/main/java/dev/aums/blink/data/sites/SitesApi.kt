@@ -198,6 +198,9 @@ class SitesApi(
     suspend fun download(url: String): SitesApiResult<SiteBinary> = withContext(Dispatchers.IO) {
         val requestUrl = url.toHttpUrlOrNull()
             ?: return@withContext SitesApiResult.Failure(SitesError.PORTAL_CHANGED)
+        if (!requestUrl.isHttps) {
+            return@withContext SitesApiResult.Failure(SitesError.PORTAL_CHANGED)
+        }
         when (val portal = ensurePortal()) {
             HttpOutcome.SessionExpired -> return@withContext SitesApiResult.SessionExpired
             HttpOutcome.SessionConflict -> return@withContext SitesApiResult.SessionConflict

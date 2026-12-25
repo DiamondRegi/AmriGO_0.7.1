@@ -4,6 +4,7 @@ import android.content.Context
 import dev.aums.blink.BuildConfig
 import java.io.File
 import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -86,7 +87,8 @@ class UpdateRepository(
         val target = File(dir, "AmriGO-${release.versionName}.apk")
         val expected = release.apkSizeBytes
         if (target.exists() && target.length() > 0L &&
-            (expected == null || target.length() == expected)
+            (expected == null || target.length() == expected) &&
+            matchesDigest(target, release.apkSha256)
         ) {
             return@withContext Result.success(target)
         }
@@ -133,6 +135,12 @@ class UpdateRepository(
                     part.delete()
                     return@withContext Result.failure(IOException("The downloaded update was empty."))
                 }
+                if (!matchesDigest(part, release.apkSha256)) {
+                    part.delete()
+                    return@withContext Result.failure(
+                        IOException("The downloaded update failed its integrity check."),
+                    )
+                }
                 if (target.exists()) target.delete()
                 if (!part.renameTo(target)) {
                     part.delete()
@@ -149,5 +157,26 @@ class UpdateRepository(
             part.delete()
             Result.failure(IOException("Couldn't download the update."))
         }
+    }
+
+    /**
+     * True when [expectedSha256] is absent (older releases) or the file's
+     * SHA-256 matches it. A present digest that doesn't match is a hard fail.
+     */
+    private fun matchesDigest(file: File, expectedSha256: String?): Boolean {
+        val expected = expectedSha256?.takeIf { it.isNotBlank() } ?: return true
+        val actual = runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            digest.digest().joinToString("") { byte -> "%02x".format(byte) }
+        }.getOrNull() ?: return false
+        return actual.equals(expected, ignoreCase = true)
     }
 }

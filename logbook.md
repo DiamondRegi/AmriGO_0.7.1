@@ -451,3 +451,9 @@
 - Changes: flipped the threshold branches in `TabBarShrinkState.onVerticalScroll` (`BlinkTabBar.kt`) so negative (up-scroll) delta sets `compact` and positive (down-scroll) delta clears it; updated the KDoc to match. Rewrote `TabBarShrinkStateTest` for expand-on-down / shrink-on-up.
 - Verification: 165 unit tests pass (`testDebugUnitTest`), signed release built and installed on device `55006ce6` (`versionCode=63`, `versionName=0.6.37`).
 - Next: Commit/tag/push and publish GitHub release v0.6.37 with `AmriGO-v0.6.37.apk`.
+
+## 2026-12-25 (v0.7.0 security hardening, fullscreen Settings, offline cache)
+- Requested: security audit fixes, fullscreen Settings with predictive-back transition, Settings header/tag edits, offline cache startup, and a v0.7.0 pre-release.
+- Changes: APK SHA-256 digest verification in `UpdateRepository`/`UpdateModels`; HTTPS-only Sites URLs in `SitesParser`/`SitesApi`; `FLAG_SECURE` in `MainActivity`; new `SettingsLayer` with Material 3 shared-axis X open and predictive-back close rendered in the shell overlay; Settings header shows emblem + "AmriGO" with no avatar and no AUMS username rows; semester tag pill in the Settings account card; offline startup keeps `SignedIn(offline = true)` when the portal is unreachable so the Room cache renders.
+- Verification: 165 unit tests pass, lint 0 errors, signed release built and installed on device `55006ce6` (`versionCode=64`, `versionName=0.7.0`); offline launch verified with wifi and mobile data off (Home, Attendance, Marks, Sites all rendered cached data).
+- Next: Tag v0.7.0 as a pre-release and publish the GitHub release with `AmriGO-v0.7.0.apk`.

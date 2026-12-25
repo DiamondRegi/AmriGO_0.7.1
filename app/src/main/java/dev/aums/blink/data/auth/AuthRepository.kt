@@ -101,9 +101,11 @@ class AuthRepository(
                     }
 
                     LoginResult.NETWORK_ERROR -> {
-                        _state.value = AuthState.SignedOut(
-                            username = saved.username,
-                            error = AuthError.NETWORK,
+                        // Portal unreachable: keep the shell open on cached data
+                        // instead of dropping to the login screen.
+                        _state.value = AuthState.SignedIn(
+                            saved.username,
+                            offline = true,
                         )
                     }
 
@@ -135,9 +137,11 @@ class AuthRepository(
             }
 
             SessionStatus.NETWORK_ERROR -> {
-                _state.value = AuthState.SignedOut(
-                    username = saved.username,
-                    error = AuthError.NETWORK,
+                // No connection at startup: stay signed in so the cached
+                // attendance, marks, grades and Sites data can render.
+                _state.value = AuthState.SignedIn(
+                    saved.username,
+                    offline = true,
                 )
             }
 
