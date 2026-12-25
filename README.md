@@ -21,6 +21,10 @@ Attendance, marks, grades and course work, without the WebView.
 > **Unofficial app.** AmriGO is not affiliated with or endorsed by Amrita Vishwa
 > Vidyapeetham. It uses no official Amrita branding or logo.
 
+> [!WARNING]
+> **Testing phase, Amritapuri only.** AmriGO is currently in testing. It only
+> supports the AUMS portal for Amritapuri campus students for now.
+
 ## ✨ Features
 
 - 🔐 **Secure auto-login**, encrypted with Android Keystore (AES-256-GCM)
