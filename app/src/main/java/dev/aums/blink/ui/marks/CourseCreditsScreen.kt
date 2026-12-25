@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -75,7 +76,6 @@ import kotlinx.coroutines.launch
 
 private val CreditsCardShape = RoundedCornerShape(24.dp)
 private val CreditsControlShape = RoundedCornerShape(16.dp)
-private val CreditsTileShape = RoundedCornerShape(16.dp)
 
 /**
  * Full-screen course-credits editor over the retained Grades scaffold. A
@@ -373,7 +373,7 @@ private fun CreditsHeader(
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            text = semesterLabel.ifBlank { "Weighted SGPA estimate" },
+            text = semesterLabel.ifBlank { "SGPA estimate" },
             style = AmriGoType.Caption,
             color = AmriGo.OnSurfaceVariant,
         )
@@ -415,77 +415,59 @@ private fun SgpaPreviewCard(sgpa: WeightedSgpa?) {
         border = BorderStroke(1.dp, AmriGo.Outline),
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier.padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = "SGPA",
-                        style = AmriGoType.Eyebrow,
-                        color = AmriGo.OnSurfaceVariant,
-                    )
-                    Text(
-                        text = sgpa?.formatted ?: "—",
-                        style = AmriGoType.Display,
-                        color = AmriGo.OnSurface,
-                    )
-                }
-                if (sgpa != null) {
-                    SgpaLetterBadge(letter = sgpa.letter)
-                }
-            }
-            val subtitle = if (sgpa == null) {
-                "No recognized grades to weight"
-            } else {
-                weightedSubtitle(sgpa)
-            }
-            Text(
-                text = subtitle,
-                style = AmriGoType.Caption,
-                color = AmriGo.OnSurfaceVariant,
-            )
-            if (sgpa != null && sgpa.hasAssumedCredits) {
                 Text(
-                    text = assumedCreditPrompt(sgpa.assumedCodes),
-                    style = AmriGoType.Caption,
-                    color = AmriGo.Warning,
+                    text = "SGPA",
+                    style = AmriGoType.Eyebrow,
+                    color = AmriGo.OnSurfaceVariant,
                 )
+                GradeTagPill(tag = "expected")
             }
-        }
-    }
-}
-
-@Composable
-private fun SgpaLetterBadge(letter: String) {
-    Surface(
-        shape = CreditsTileShape,
-        color = AmriGo.Primary.copy(alpha = 0.15f),
-        contentColor = AmriGo.Primary,
-        border = BorderStroke(1.dp, AmriGo.Primary.copy(alpha = 0.30f)),
-    ) {
-        Box(
-            modifier = Modifier
-                .widthIn(min = 54.dp)
-                .height(44.dp)
-                .padding(horizontal = 10.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = letter,
-                style = AmriGoType.SgpaLetter.copy(
-                    fontSize = 22.sp,
-                    lineHeight = 26.sp,
-                ),
-                color = AmriGo.Primary,
-                maxLines = 1,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = sgpa?.formatted ?: "—",
+                    style = AmriGoType.Display.copy(fontSize = 42.sp, lineHeight = 46.sp),
+                    color = AmriGo.OnSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                if (sgpa != null) {
+                    GradeLetterBadge(letter = sgpa.letter, compact = false)
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            HorizontalDivider(color = AmriGo.OutlineSubtle)
+            Spacer(Modifier.height(8.dp))
+            if (sgpa == null) {
+                Text(
+                    text = "No recognized grades to count",
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
+                )
+            } else {
+                SgpaMetaRow(
+                    meta = SgpaMeta(courses = sgpa.gradedCount, credits = sgpa.totalCredits),
+                    compact = false,
+                )
+                sgpaWarningLines(sgpa).forEach { line ->
+                    Text(
+                        text = line,
+                        style = AmriGoType.Caption,
+                        color = AmriGo.Warning,
+                    )
+                }
+            }
         }
     }
 }
@@ -590,7 +572,12 @@ private fun CourseCreditCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (resolution.assumed) {
+                    if (resolution.withheld) {
+                        CreditPill(
+                            label = "Withheld",
+                            color = AmriGo.Warning,
+                        )
+                    } else if (resolution.assumed) {
                         CreditPill(
                             label = "Assumed",
                             color = AmriGo.Warning,
@@ -743,38 +730,21 @@ private fun StepperButton(
     }
 }
 
-internal fun weightedSubtitle(sgpa: WeightedSgpa): String {
-    val credits = if (sgpa.totalCredits == 1) "1 credit" else "${sgpa.totalCredits} credits"
-    val courses = if (sgpa.gradedCount == 1) "1 course" else "${sgpa.gradedCount} courses"
-    return "Weighted · $credits · $courses"
-}
-
-internal fun assumedCreditPrompt(codes: List<String>): String {
-    val first = codes.firstOrNull().orEmpty()
-    val extra = if (codes.size > 1) " +${codes.size - 1} more" else ""
-    return "Assuming 3 credits for $first$extra · Tap to change"
-}
-
-internal fun assumedCreditPromptForTile(codes: List<String>): String {
-    val first = codes.firstOrNull().orEmpty()
-    val extra = if (codes.size > 1) " +${codes.size - 1} more" else ""
-    return "Assuming 3 credits for $first$extra · Tap to change"
-}
-
 internal fun formatOfficialValue(value: Double): String =
     String.format(Locale.US, "%.2f", value)
 
 private fun creditDetailLine(resolution: CourseCredit): String {
-    if (resolution.locked) {
-        val reason = resolution.excludedReason
-            ?: if (!resolution.gradeRecognized) "Grade not in scale" else "Not counted"
-        return "$reason · Excluded from SGPA"
-    }
     if (resolution.excludedReason != null) {
         return "${resolution.excludedReason} · Excluded from SGPA"
     }
+    if (resolution.withheld) {
+        return "Withheld (W) · Grade point unavailable"
+    }
     if (!resolution.gradeRecognized) {
         return "Grade not in scale · Excluded from SGPA"
+    }
+    if (resolution.incomplete) {
+        return "Incomplete (I) · 0.0 grade points"
     }
     val base = when {
         resolution.assumed -> "Not in catalog · Assumed ${resolution.resolvedCredits} credits"

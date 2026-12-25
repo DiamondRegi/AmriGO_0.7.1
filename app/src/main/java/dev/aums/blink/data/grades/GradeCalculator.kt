@@ -4,11 +4,12 @@ import java.util.Locale
 
 /**
  * Locally computed credit-weighted SGPA from grade letters, with no extra
- * portal fetch. O=10, A+=9, A=8, B+=7, B=6, C+=5, C=4, P=3, and F/RA count as
- * backlogs worth 0 points while keeping their credits in the denominator.
- * Catalog P/F and bracketed Live-in-Labs rows are excluded, unknown graded
- * course codes assume 3 credits, and the credits page can override any editable
- * course (0 excludes it).
+ * portal fetch. The grade-point scale follows Amrita School of Computing
+ * B.Tech Regulations 2023 (R.16.2): O=10, A+=9.5, A=9, B+=8, B=7, C=6, P=5,
+ * and F/FA/I worth 0. `RA` remains a portal alias for a failed backlog (0),
+ * and `W` is withheld (excluded, result provisional). Catalog P/F and bracketed
+ * Live-in-Labs rows are excluded, unknown course codes assume 3 credits, and
+ * the credits page can override any editable course (0 excludes it).
  */
 data class WeightedSgpa(
     val value: Double,
@@ -18,9 +19,14 @@ data class WeightedSgpa(
     val backlogCount: Int,
     val totalCredits: Int = 0,
     val assumedCodes: List<String> = emptyList(),
+    val withheldCodes: List<String> = emptyList(),
+    val unsupportedCodes: List<String> = emptyList(),
+    val incompleteCodes: List<String> = emptyList(),
 ) {
     val formatted: String get() = String.format(Locale.US, "%.2f", value)
     val hasAssumedCredits: Boolean get() = assumedCodes.isNotEmpty()
+    val isProvisional: Boolean
+        get() = withheldCodes.isNotEmpty() || unsupportedCodes.isNotEmpty()
 }
 
 /** Resolved credits and editability for one course code on the credits page. */
@@ -33,8 +39,11 @@ data class CourseCredit(
     val resolvedCredits: Int,
     val assumed: Boolean,
     val gradeRecognized: Boolean,
+    val withheld: Boolean = false,
+    val incomplete: Boolean = false,
+    val gradePoint: Double? = null,
 ) {
-    val editable: Boolean get() = excludedReason == null && gradeRecognized
+    val editable: Boolean get() = excludedReason == null && gradeRecognized && !withheld
     val locked: Boolean get() = !editable
     val counted: Boolean get() = editable && resolvedCredits > 0
 }
@@ -45,35 +54,43 @@ object GradeCalculator {
     const val MIN_OVERRIDE_CREDITS = 0
     const val MAX_OVERRIDE_CREDITS = 20
 
+    // Amrita School of Computing B.Tech Regulations 2023, R.16.2.
+    // `RA` is retained as AUMS's portal label for a failed backlog.
     private val pointsByGrade: Map<String, Double> = mapOf(
         "O" to 10.0,
-        "A+" to 9.0,
-        "A" to 8.0,
-        "B+" to 7.0,
-        "B" to 6.0,
-        "C+" to 5.0,
-        "C" to 4.0,
-        "P" to 3.0,
+        "A+" to 9.5,
+        "A" to 9.0,
+        "B+" to 8.0,
+        "B" to 7.0,
+        "C" to 6.0,
+        "P" to 5.0,
         "F" to 0.0,
+        "FA" to 0.0,
+        "I" to 0.0,
         "RA" to 0.0,
     )
 
     private val bands: List<Pair<String, Double>> = listOf(
         "O" to 10.0,
-        "A+" to 9.0,
-        "A" to 8.0,
-        "B+" to 7.0,
-        "B" to 6.0,
-        "C+" to 5.0,
-        "C" to 4.0,
-        "P" to 3.0,
+        "A+" to 9.5,
+        "A" to 9.0,
+        "B+" to 8.0,
+        "B" to 7.0,
+        "C" to 6.0,
+        "P" to 5.0,
     )
 
-    private val backlogGrades = setOf("F", "RA")
+    private val backlogGrades = setOf("F", "FA", "RA")
+    private val incompleteGrades = setOf("I")
+    private val withheldGrades = setOf("W")
 
     fun normalize(grade: String): String = grade.trim().uppercase(Locale.US)
 
     fun isBacklog(grade: String): Boolean = normalize(grade) in backlogGrades
+
+    fun isIncomplete(grade: String): Boolean = normalize(grade) in incompleteGrades
+
+    fun isWithheld(grade: String): Boolean = normalize(grade) in withheldGrades
 
     fun pointsFor(grade: String): Double? = pointsByGrade[normalize(grade)]
 
@@ -117,14 +134,23 @@ object GradeCalculator {
 
     /**
      * Credits and editability for one grade entry. Excluded P/F and
-     * Live-in-Labs rows plus entries whose grade is not in the scale are locked.
+     * Live-in-Labs rows, withheld `W` grades, and grades outside the scale are
+     * locked and excluded from the numeric SGPA.
      */
     fun creditFor(
         entry: GradeEntry,
         overrides: Map<String, Int> = emptyMap(),
     ): CourseCredit {
-        val recognized = pointsFor(entry.grade) != null
-        return creditFor(entry.courseCode, overrides).copy(gradeRecognized = recognized)
+        val base = creditFor(entry.courseCode, overrides)
+        val grade = normalize(entry.grade)
+        val excluded = base.excludedReason != null
+        val points = pointsFor(grade)
+        return base.copy(
+            gradeRecognized = points != null,
+            withheld = !excluded && grade in withheldGrades,
+            incomplete = !excluded && grade in incompleteGrades,
+            gradePoint = points,
+        )
     }
 
     fun weightedSgpa(
@@ -137,22 +163,38 @@ object GradeCalculator {
         var passedCount = 0
         var backlogCount = 0
         val assumedCodes = mutableListOf<String>()
+        val withheldCodes = mutableListOf<String>()
+        val unsupportedCodes = mutableListOf<String>()
+        val incompleteCodes = mutableListOf<String>()
 
         for (entry in entries) {
             val resolution = creditFor(entry, overrides)
+            if (resolution.excludedReason != null) continue
+            val code = resolution.code.ifEmpty { entry.courseCode.trim() }
+
+            if (resolution.withheld) {
+                if (code.isNotEmpty() && code !in withheldCodes) withheldCodes += code
+                continue
+            }
+            if (!resolution.gradeRecognized) {
+                if (code.isNotEmpty() && code !in unsupportedCodes) unsupportedCodes += code
+                continue
+            }
             if (!resolution.counted) continue
-            val points = pointsFor(entry.grade) ?: continue
+
+            val points = resolution.gradePoint ?: continue
             val credits = resolution.resolvedCredits
             weightedPoints += points * credits
             totalCredits += credits
             gradedCount += 1
-            if (isBacklog(entry.grade)) {
-                backlogCount += 1
-            } else {
-                passedCount += 1
+            when {
+                isBacklog(entry.grade) -> backlogCount += 1
+                isIncomplete(entry.grade) -> {
+                    if (code.isNotEmpty() && code !in incompleteCodes) incompleteCodes += code
+                }
+                else -> passedCount += 1
             }
             if (resolution.assumed) {
-                val code = resolution.code.ifEmpty { entry.courseCode.trim() }
                 if (code.isNotEmpty() && code !in assumedCodes) assumedCodes += code
             }
         }
@@ -167,6 +209,9 @@ object GradeCalculator {
             backlogCount = backlogCount,
             totalCredits = totalCredits,
             assumedCodes = assumedCodes,
+            withheldCodes = withheldCodes,
+            unsupportedCodes = unsupportedCodes,
+            incompleteCodes = incompleteCodes,
         )
     }
 

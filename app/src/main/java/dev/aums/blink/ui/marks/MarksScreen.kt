@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -782,10 +783,20 @@ private fun GradesScaffold(
             val officialCgpa = report.officialCgpa?.takeIf { value -> value > 0.0 }
             val officialSgpa = report.officialSgpa
             if (officialCgpa != null || officialSgpa != null || sgpa != null) {
+                val officialSgpaMeta = sgpa?.let { SgpaMeta(it.gradedCount, it.totalCredits) }
+                    ?: SgpaMeta(
+                        courses = entries.size,
+                        credits = entries.sumOf { entry ->
+                            GradeCalculator.creditFor(entry, creditOverrides)
+                                .resolvedCredits
+                                .coerceAtLeast(0)
+                        },
+                    )
                 item(key = "grades-sgpa") {
                     GradeTiles(
                         officialCgpa = officialCgpa,
                         officialSgpa = officialSgpa,
+                        officialSgpaMeta = officialSgpaMeta,
                         estimatedSgpa = sgpa,
                         onOpenCredits = onOpenCredits,
                     )
@@ -813,9 +824,11 @@ private fun GradesScaffold(
 private fun GradeTiles(
     officialCgpa: Double?,
     officialSgpa: Double?,
+    officialSgpaMeta: SgpaMeta,
     estimatedSgpa: WeightedSgpa?,
     onOpenCredits: () -> Unit,
 ) {
+    val paired = officialCgpa != null && (officialSgpa != null || estimatedSgpa != null)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -828,10 +841,13 @@ private fun GradeTiles(
                     .weight(1f)
                     .fillMaxHeight(),
                 eyebrow = "CGPA",
+                tag = "official",
                 value = formatOfficialValue(officialCgpa),
+                letter = GradeCalculator.letterFor(officialCgpa),
+                meta = null,
                 caption = "Published by AUMS",
-                letter = null,
                 prompt = null,
+                compact = paired,
                 onClick = null,
             )
         }
@@ -841,10 +857,13 @@ private fun GradeTiles(
                     .weight(1f)
                     .fillMaxHeight(),
                 eyebrow = "SGPA",
+                tag = "official",
                 value = formatOfficialValue(officialSgpa),
-                caption = "Published by AUMS",
                 letter = GradeCalculator.letterFor(officialSgpa),
+                meta = officialSgpaMeta,
+                caption = null,
                 prompt = null,
+                compact = paired,
                 onClick = null,
             )
 
@@ -853,14 +872,18 @@ private fun GradeTiles(
                     .weight(1f)
                     .fillMaxHeight(),
                 eyebrow = "SGPA",
+                tag = "expected",
                 value = estimatedSgpa.formatted,
-                caption = weightedSubtitle(estimatedSgpa),
                 letter = estimatedSgpa.letter,
-                prompt = if (estimatedSgpa.hasAssumedCredits) {
-                    assumedCreditPromptForTile(estimatedSgpa.assumedCodes)
-                } else {
-                    null
-                },
+                meta = SgpaMeta(
+                    courses = estimatedSgpa.gradedCount,
+                    credits = estimatedSgpa.totalCredits,
+                ),
+                caption = null,
+                prompt = sgpaWarningLines(estimatedSgpa)
+                    .takeIf { it.isNotEmpty() }
+                    ?.joinToString("\n"),
+                compact = paired,
                 onClick = onOpenCredits,
             )
         }
@@ -871,18 +894,24 @@ private fun GradeTiles(
 private fun GradeTile(
     modifier: Modifier,
     eyebrow: String,
+    tag: String?,
     value: String,
-    caption: String,
     letter: String?,
+    meta: SgpaMeta?,
+    caption: String?,
     prompt: String?,
+    compact: Boolean,
     onClick: (() -> Unit)?,
 ) {
     val content: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(
+                    horizontal = if (compact) 12.dp else 18.dp,
+                    vertical = if (compact) 12.dp else 16.dp,
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -893,42 +922,42 @@ private fun GradeTile(
                     text = eyebrow,
                     style = AmriGoType.Eyebrow,
                     color = AmriGo.OnSurfaceVariant,
-                    modifier = Modifier.weight(1f),
                 )
-                if (letter != null) {
-                    Surface(
-                        shape = ControlShape,
-                        color = AmriGo.Primary.copy(alpha = 0.15f),
-                        contentColor = AmriGo.Primary,
-                        border = BorderStroke(1.dp, AmriGo.Primary.copy(alpha = 0.30f)),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .widthIn(min = 38.dp)
-                                .heightIn(min = 34.dp)
-                                .padding(horizontal = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = letter,
-                                style = AmriGoType.SgpaLetter,
-                                color = AmriGo.Primary,
-                                maxLines = 1,
-                            )
-                        }
-                    }
+                if (tag != null) {
+                    GradeTagPill(tag = tag)
                 }
             }
-            Text(
-                text = value,
-                style = AmriGoType.Display.copy(fontSize = 28.sp, lineHeight = 34.sp),
-                color = AmriGo.OnSurface,
-            )
-            Text(
-                text = caption,
-                style = AmriGoType.Caption,
-                color = AmriGo.OnSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp),
+            ) {
+                Text(
+                    text = value,
+                    style = AmriGoType.Display.copy(
+                        fontSize = if (compact) 28.sp else 44.sp,
+                        lineHeight = if (compact) 32.sp else 48.sp,
+                    ),
+                    color = AmriGo.OnSurface,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                if (letter != null) {
+                    GradeLetterBadge(letter = letter, compact = compact)
+                }
+            }
+            Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
+            HorizontalDivider(color = AmriGo.OutlineSubtle)
+            Spacer(Modifier.height(if (compact) 6.dp else 8.dp))
+            if (meta != null) {
+                SgpaMetaRow(meta = meta, compact = compact)
+            } else if (caption != null) {
+                Text(
+                    text = caption,
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
+                )
+            }
             if (prompt != null) {
                 Text(
                     text = prompt,

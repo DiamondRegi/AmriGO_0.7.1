@@ -99,6 +99,35 @@ internal object AppIcons {
         }.build()
     }
 
+    /** Lucide `layers` — stacked credit layers for SGPA metadata. */
+    val Layers: ImageVector by lazy {
+        ImageVector.Builder(
+            name = "Layers",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).apply {
+            lucidePath {
+                moveTo(12f, 2f)
+                lineTo(2f, 7f)
+                lineTo(12f, 12f)
+                lineTo(22f, 7f)
+                close()
+            }
+            lucidePath {
+                moveTo(2f, 12f)
+                lineTo(12f, 17f)
+                lineTo(22f, 12f)
+            }
+            lucidePath {
+                moveTo(2f, 17f)
+                lineTo(12f, 22f)
+                lineTo(22f, 17f)
+            }
+        }.build()
+    }
+
     private fun ImageVector.Builder.lucidePath(pathBuilder: PathBuilder.() -> Unit) {
         // Stroke-only Lucide paths; `Icon` tints the black stroke to the
         // selected/unselected tab content colour.
