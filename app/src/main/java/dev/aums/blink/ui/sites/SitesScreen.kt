@@ -88,6 +88,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -860,36 +861,30 @@ private fun SiteHeader(
     site: CourseSite,
     onBack: () -> Unit,
 ) {
-    Row(
+    val headingGap = with(LocalDensity.current) { AmriGoType.Eyebrow.lineHeight.toDp() * 2 }
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         BackButton(onClick = onBack, description = "Back to sites")
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(top = 1.dp),
-        ) {
-            Text(
-                text = "COURSE SITE",
-                style = AmriGoType.Eyebrow,
-                color = AmriGo.Primary,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = site.displayTitle,
-                style = AmriGoType.Display,
-                color = AmriGo.OnSurface,
-                modifier = Modifier.semantics { heading() },
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = site.termTitle,
-                style = AmriGoType.Caption,
-                color = AmriGo.OnSurfaceVariant,
-            )
-        }
+        Spacer(Modifier.height(headingGap))
+        Text(
+            text = "COURSE SITE",
+            style = AmriGoType.Eyebrow,
+            color = AmriGo.Primary,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = site.displayTitle,
+            style = AmriGoType.Display,
+            color = AmriGo.OnSurface,
+            modifier = Modifier.semantics { heading() },
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = site.termTitle,
+            style = AmriGoType.Caption,
+            color = AmriGo.OnSurfaceVariant,
+        )
     }
 }
 
@@ -1731,37 +1726,31 @@ private fun AssignmentHeader(
     submitting: Boolean,
     onBack: () -> Unit,
 ) {
-    Row(
+    val headingGap = with(LocalDensity.current) { AmriGoType.Eyebrow.lineHeight.toDp() * 2 }
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         BackButton(
             onClick = onBack,
             description = "Back to assignments",
             enabled = !submitting,
         )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(top = 1.dp),
-        ) {
-            Text(
-                text = eyebrow,
-                style = AmriGoType.Eyebrow,
-                color = AmriGo.Primary,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = title,
-                style = AmriGoType.Wordmark,
-                color = AmriGo.OnSurface,
-                modifier = Modifier.semantics { heading() },
-            )
-            if (status.isNotBlank()) {
-                Spacer(Modifier.height(10.dp))
-                StatusChip(status = status)
-            }
+        Spacer(Modifier.height(headingGap))
+        Text(
+            text = eyebrow,
+            style = AmriGoType.Eyebrow,
+            color = AmriGo.Primary,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = title,
+            style = AmriGoType.Wordmark,
+            color = AmriGo.OnSurface,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (status.isNotBlank()) {
+            Spacer(Modifier.height(10.dp))
+            StatusChip(status = status)
         }
     }
 }
@@ -2318,7 +2307,7 @@ private fun BackButton(
                 onClick = onClick,
             )
             .semantics { contentDescription = description },
-        contentAlignment = Alignment.TopCenter,
+        contentAlignment = Alignment.CenterStart,
     ) {
         Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
