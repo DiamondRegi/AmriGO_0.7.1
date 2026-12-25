@@ -28,6 +28,7 @@ import dev.aums.blink.data.update.UpdateViewModel
 import dev.aums.blink.ui.BlinkApp
 import dev.aums.blink.ui.BlinkRoot
 import dev.aums.blink.ui.BlinkTab
+import dev.aums.blink.ui.DetailForwardMotion
 import dev.aums.blink.ui.SessionViewModelStore
 import dev.aums.blink.ui.attendance.AttendanceScreen
 import dev.aums.blink.ui.home.HomeScreen
@@ -123,6 +124,7 @@ class MainActivity : ComponentActivity() {
                             var creditsChromeHidden by remember(username) {
                                 mutableStateOf(creditsPageOpen)
                             }
+                            val detailForwardMotion = remember { DetailForwardMotion() }
                             LaunchedEffect(creditsPageOpen) {
                                 if (!creditsPageOpen) {
                                     creditsOpen = false
@@ -299,6 +301,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 },
                                 detailChromeHidden = sitesChromeHidden || creditsChromeHidden,
+                                detailForwardMotion = detailForwardMotion,
                                 overlayContent = {
                                     val branch = (homeState.profile ?: settingsState.profile)
                                         ?.programBranch.orEmpty()
@@ -327,11 +330,19 @@ class MainActivity : ComponentActivity() {
                                                 )
                                                 creditOverrides = emptyMap()
                                             },
-                                            onOpenFinished = { creditsChromeHidden = true },
-                                            onExitStarted = { creditsChromeHidden = false },
+                                            forwardMotion = detailForwardMotion,
+                                            onOpenFinished = {
+                                                creditsChromeHidden = true
+                                                detailForwardMotion.reset()
+                                            },
+                                            onExitStarted = {
+                                                creditsChromeHidden = false
+                                                detailForwardMotion.reset()
+                                            },
                                             onClose = {
                                                 creditsOpen = false
                                                 creditsChromeHidden = false
+                                                detailForwardMotion.reset()
                                             },
                                         )
                                     }
@@ -342,8 +353,15 @@ class MainActivity : ComponentActivity() {
                                             currentSemesterLabel = homeState.attendance
                                                 ?.semesterLabel
                                                 ?: attendanceState.semesters.lastOrNull()?.label,
-                                            onOpenFinished = { sitesChromeHidden = true },
-                                            onDetailExitStarted = { sitesChromeHidden = false },
+                                            forwardMotion = detailForwardMotion,
+                                            onOpenFinished = {
+                                                sitesChromeHidden = true
+                                                detailForwardMotion.reset()
+                                            },
+                                            onDetailExitStarted = {
+                                                sitesChromeHidden = false
+                                                detailForwardMotion.reset()
+                                            },
                                         )
                                     }
                                 },

@@ -4,6 +4,7 @@ import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -41,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,11 +54,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.aums.blink.data.grades.CourseCredit
@@ -67,6 +71,7 @@ import dev.aums.blink.data.grades.GradeEntry
 import dev.aums.blink.data.grades.GradesReport
 import dev.aums.blink.ui.DetailBackEdge
 import dev.aums.blink.ui.DetailBackMotion
+import dev.aums.blink.ui.DetailForwardMotion
 import dev.aums.blink.ui.theme.AmriGo
 import dev.aums.blink.ui.theme.AmriGoType
 import java.util.Locale
@@ -92,12 +97,14 @@ internal fun CourseCreditsLayer(
     programBranch: String,
     onOverrideChange: (code: String, credits: Int?) -> Unit,
     onResetOverrides: () -> Unit,
+    forwardMotion: DetailForwardMotion? = null,
     onOpenFinished: () -> Unit = {},
     onExitStarted: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val openProgress = remember { Animatable(0f) }
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    var openProgress by remember { mutableFloatStateOf(0f) }
     val backProgress = remember { Animatable(0f) }
     var backEdge by remember { mutableStateOf(DetailBackEdge.None) }
     var closing by remember { mutableStateOf(false) }
@@ -108,15 +115,22 @@ internal fun CourseCreditsLayer(
     LaunchedEffect(Unit) {
         val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
         if (scale == 0f) {
-            openProgress.snapTo(1f)
+            openProgress = 1f
         } else {
-            openProgress.animateTo(
+            forwardMotion?.start()
+            animate(
+                initialValue = 0f,
                 targetValue = 1f,
                 animationSpec = tween(
                     durationMillis = DetailBackMotion.OPEN_DURATION_MS,
                     easing = FastOutSlowInEasing,
                 ),
-            )
+            ) { value, _ ->
+                openProgress = value
+                forwardMotion?.update(value)
+            }
+            openProgress = 1f
+            forwardMotion?.update(1f)
         }
         // Shell chrome stays put behind the fade so the retained Grades page
         // never reflows mid-transition; hide it once this layer is opaque.
@@ -228,35 +242,30 @@ internal fun CourseCreditsLayer(
                 .fillMaxSize()
                 .graphicsLayer {
                     val progress = backProgress.value
-                    val open = openProgress.value
+                    val open = openProgress
                     val scale = DetailBackMotion.scale(progress)
+                    val slideSign = DetailBackMotion.forwardSlideSign(isRtl)
+                    val openOffset =
+                        DetailBackMotion.incomingSlideFraction(open) *
+                            DetailBackMotion.FORWARD_SLIDE_DISTANCE_DP.dp.toPx() *
+                            -slideSign
                     scaleX = scale
                     scaleY = scale
                     translationX =
-                        DetailBackMotion.translationFraction(progress, backEdge) * size.width
-                    translationY = (1f - open) * 24.dp.toPx()
+                        DetailBackMotion.translationFraction(progress, backEdge) * size.width +
+                            openOffset
+                    alpha = DetailBackMotion.alpha(progress) *
+                        DetailBackMotion.incomingAlpha(open)
                 },
         ) {
-            // Opaque from the first frame so the retained Grades page never
-            // bleeds through the incoming content; on exit both layers fade
-            // together with the shared back motion.
+            // The whole page fades and slides in over the outgoing shell as
+            // one shared-axis surface; on exit both fade with the back motion.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer {
-                        alpha = DetailBackMotion.alpha(backProgress.value)
-                    }
                     .background(AmriGo.Surface),
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val progress = backProgress.value
-                        val open = DetailBackMotion.openAlpha(openProgress.value)
-                        alpha = DetailBackMotion.alpha(progress) * open
-                    },
-            ) {
+            Box(modifier = Modifier.fillMaxSize()) {
                 CourseCreditsPage(
                     report = report,
                     overrides = overrides,

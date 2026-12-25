@@ -12,6 +12,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -71,6 +72,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,12 +94,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import dev.aums.blink.data.sites.AssignmentDetail
@@ -113,6 +117,7 @@ import dev.aums.blink.data.sites.SitesError
 import dev.aums.blink.data.sites.SitesUiState
 import dev.aums.blink.data.sites.sitesErrorMessage
 import dev.aums.blink.ui.DetailBackMotion
+import dev.aums.blink.ui.DetailForwardMotion
 import dev.aums.blink.ui.LocalBlinkTabBarBottomInset
 import dev.aums.blink.ui.components.AmriGoLoadingIndicator
 import dev.aums.blink.ui.components.AmriGoPullToRefreshBox
@@ -247,6 +252,7 @@ fun SitesDetailOverlay(
     state: SitesUiState,
     actions: SitesActions,
     currentSemesterLabel: String? = null,
+    forwardMotion: DetailForwardMotion? = null,
     onOpenFinished: () -> Unit = {},
     onDetailExitStarted: () -> Unit = {},
 ) {
@@ -255,6 +261,7 @@ fun SitesDetailOverlay(
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     val filePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -302,7 +309,11 @@ fun SitesDetailOverlay(
     val canHandleBack = detailOpen
     val detailKey = state.selectedAssignmentUrl?.let { "assignment:$it" }
         ?: state.selectedSite?.let { "site:${it.id}" }
-    val openProgress = remember { Animatable(0f) }
+    var openProgress by remember { mutableFloatStateOf(0f) }
+    var openedOnce by remember { mutableStateOf(false) }
+    var enterFromShell by remember { mutableStateOf(true) }
+    var showInternalOutgoing by remember { mutableStateOf(false) }
+    var lastDetailKey by remember { mutableStateOf<String?>(null) }
     var skipNextOpenAnimation by remember { mutableStateOf(false) }
     // Full-screen Sites detail back transition: a predictive-back gesture
     // drives [backProgress] directly while the destination layer waits
@@ -316,33 +327,77 @@ fun SitesDetailOverlay(
     val backGeneration = remember { intArrayOf(0) }
 
     LaunchedEffect(detailKey) {
+        val previousKey = lastDetailKey
+        lastDetailKey = detailKey
         if (detailKey == null) {
-            openProgress.snapTo(0f)
+            openProgress = 0f
+            showInternalOutgoing = false
             return@LaunchedEffect
         }
         if (skipNextOpenAnimation) {
             skipNextOpenAnimation = false
-            openProgress.snapTo(1f)
+            openProgress = 1f
+            showInternalOutgoing = false
+            enterFromShell = true
             if (backTransitionTarget == null && !backCommitted) onOpenFinished()
             return@LaunchedEffect
         }
-        openProgress.snapTo(0f)
         val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-        if (scale == 0f) {
-            openProgress.snapTo(1f)
+        if (!openedOnce) {
+            openedOnce = true
+            enterFromShell = true
+            showInternalOutgoing = false
+            if (scale == 0f) {
+                openProgress = 1f
+            } else {
+                openProgress = 0f
+                forwardMotion?.start()
+                animate(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = DetailBackMotion.OPEN_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
+                ) { value, _ ->
+                    openProgress = value
+                    forwardMotion?.update(value)
+                }
+                openProgress = 1f
+                forwardMotion?.update(1f)
+            }
+            // Keep chrome in place behind the fade for a stable backdrop; hide
+            // it once this layer is fully opaque. If a close already started,
+            // leave the early chrome restoration untouched.
+            if (backTransitionTarget == null && !backCommitted) onOpenFinished()
         } else {
-            openProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(
-                    durationMillis = DetailBackMotion.OPEN_DURATION_MS,
-                    easing = FastOutSlowInEasing,
-                ),
-            )
+            // Forward navigation inside the detail stack (course -> assignment)
+            // uses the same shared-axis slide + fade-through locally, keeping
+            // the shell hidden beneath this opaque layer.
+            enterFromShell = false
+            val fromCourse = previousKey?.startsWith("site:") == true &&
+                detailKey.startsWith("assignment:") &&
+                state.selectedSite != null
+            if (scale == 0f) {
+                showInternalOutgoing = false
+                openProgress = 1f
+            } else {
+                showInternalOutgoing = fromCourse
+                openProgress = 0f
+                animate(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = DetailBackMotion.OPEN_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
+                ) { value, _ ->
+                    openProgress = value
+                }
+                openProgress = 1f
+                showInternalOutgoing = false
+            }
         }
-        // Keep chrome in place behind the fade for a stable backdrop; hide it
-        // once this layer is fully opaque. If a close already started, leave
-        // the early chrome restoration untouched.
-        if (backTransitionTarget == null && !backCommitted) onOpenFinished()
     }
 
 
@@ -509,41 +564,73 @@ fun SitesDetailOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    if (detailOpen) {
-                        val open = openProgress.value
-                        translationY = (1f - open) * 24.dp.toPx()
-                        if (transitionTarget != null) {
-                            val progress = backProgress.value
-                            val scale = SitesBackMotion.scale(progress)
-                            scaleX = scale
-                            scaleY = scale
-                            translationX =
-                                SitesBackMotion.translationFraction(progress, backEdge) *
-                                    size.width
-                        }
+                    val progress = backProgress.value
+                    val open = openProgress
+                    val slideSign = DetailBackMotion.forwardSlideSign(isRtl)
+                    val distancePx =
+                        DetailBackMotion.FORWARD_SLIDE_DISTANCE_DP.dp.toPx()
+                    alpha = SitesBackMotion.alpha(progress)
+                    if (enterFromShell) {
+                        alpha *= DetailBackMotion.incomingAlpha(open)
+                        translationX =
+                            DetailBackMotion.incomingSlideFraction(open) *
+                                distancePx * -slideSign
+                    }
+                    if (transitionTarget != null) {
+                        val scale = SitesBackMotion.scale(progress)
+                        scaleX = scale
+                        scaleY = scale
+                        translationX +=
+                            SitesBackMotion.translationFraction(progress, backEdge) *
+                                size.width
                     }
                 },
         ) {
-            val exitAlpha = if (transitionTarget != null) {
-                SitesBackMotion.alpha(backProgress.value)
-            } else {
-                1f
-            }
-            // Opaque from the first frame so the list or previous detail
-            // never bleeds through incoming content; on exit both layers fade
-            // together with the shared back motion.
+            // Opaque ground; when entering from the shell the whole page
+            // (ground + content) fades and slides in together so the outgoing
+            // shell remains visible through the first 35% of the transition.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .graphicsLayer { alpha = exitAlpha }
                     .background(AmriGo.Surface),
             )
+            if (showInternalOutgoing && state.selectedSite != null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val open = openProgress
+                            val slideSign = DetailBackMotion.forwardSlideSign(isRtl)
+                            val distancePx =
+                                DetailBackMotion.FORWARD_SLIDE_DISTANCE_DP.dp.toPx()
+                            alpha = DetailBackMotion.outgoingAlpha(open)
+                            translationX =
+                                DetailBackMotion.outgoingSlideFraction(open) *
+                                    distancePx * slideSign
+                        }
+                        .statusBarsPadding(),
+                ) {
+                    SiteDetailPane(
+                        state = state,
+                        actions = actions,
+                        onBack = {},
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val open = DetailBackMotion.openAlpha(openProgress.value)
-                        alpha = exitAlpha * open
+                        if (!enterFromShell) {
+                            val open = openProgress
+                            val slideSign = DetailBackMotion.forwardSlideSign(isRtl)
+                            val distancePx =
+                                DetailBackMotion.FORWARD_SLIDE_DISTANCE_DP.dp.toPx()
+                            alpha = DetailBackMotion.incomingAlpha(open)
+                            translationX =
+                                DetailBackMotion.incomingSlideFraction(open) *
+                                    distancePx * -slideSign
+                        }
                     },
             ) {
                 Column(
