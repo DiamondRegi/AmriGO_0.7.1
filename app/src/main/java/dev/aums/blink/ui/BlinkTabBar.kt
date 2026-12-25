@@ -105,9 +105,9 @@ internal object SlidingPillMotion {
 }
 
 /**
- * Pure scroll-direction state for shrinking the tab bar while content is
- * scrolled down and restoring it when the user scrolls back up or switches
- * tabs. Kept Android-free so the threshold behaviour is unit tested.
+ * Pure scroll-direction state for the tab bar: scrolling down expands it and
+ * scrolling up shrinks it to compact, restoring expanded on tab switches.
+ * Kept Android-free so the threshold behaviour is unit tested.
  */
 internal class TabBarShrinkState(private val thresholdPx: Float) {
     var compact: Boolean = false
@@ -115,14 +115,17 @@ internal class TabBarShrinkState(private val thresholdPx: Float) {
 
     private var accumulated = 0f
 
-    /** Feed a vertical scroll delta (positive = content moving down) and return compact state. */
+    /**
+     * Feed a vertical scroll delta and return compact state. Positive = content
+     * moving down (expand), negative = scrolling up (shrink).
+     */
     fun onVerticalScroll(deltaPx: Float): Boolean {
         if (deltaPx == 0f) return compact
         accumulated = if (accumulated * deltaPx < 0f) deltaPx else accumulated + deltaPx
-        if (!compact && accumulated >= thresholdPx) {
+        if (!compact && accumulated <= -thresholdPx) {
             compact = true
             accumulated = 0f
-        } else if (compact && accumulated <= -thresholdPx) {
+        } else if (compact && accumulated >= thresholdPx) {
             compact = false
             accumulated = 0f
         }

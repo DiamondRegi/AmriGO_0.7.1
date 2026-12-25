@@ -7,39 +7,39 @@ import org.junit.Test
 class TabBarShrinkStateTest {
 
     @Test
-    fun shrinksAfterDownwardThreshold() {
+    fun expandsAfterDownwardThreshold() {
         val state = TabBarShrinkState(thresholdPx = 24f)
         assertFalse(state.onVerticalScroll(12f))
         assertFalse(state.compact)
-        assertTrue(state.onVerticalScroll(12f))
-        assertTrue(state.compact)
+        assertFalse(state.onVerticalScroll(12f))
+        assertFalse(state.compact)
     }
 
     @Test
-    fun expandsAfterUpwardThreshold() {
+    fun shrinksAfterUpwardThreshold() {
         val state = TabBarShrinkState(thresholdPx = 24f)
-        state.onVerticalScroll(30f)
+        state.onVerticalScroll(-30f)
         assertTrue(state.compact)
-        assertTrue(state.onVerticalScroll(-10f))
+        assertTrue(state.onVerticalScroll(10f))
         assertTrue(state.compact)
-        assertFalse(state.onVerticalScroll(-14f))
+        assertFalse(state.onVerticalScroll(14f))
         assertFalse(state.compact)
     }
 
     @Test
     fun directionReversalDiscardsPartialAccumulation() {
         val state = TabBarShrinkState(thresholdPx = 24f)
-        state.onVerticalScroll(20f)
-        // Reversing direction should start counting up-scroll from the reversal.
-        assertFalse(state.onVerticalScroll(-10f))
-        assertFalse(state.onVerticalScroll(-14f))
+        state.onVerticalScroll(-20f)
+        // Reversing direction should start counting down-scroll from the reversal.
+        assertFalse(state.onVerticalScroll(10f))
+        assertFalse(state.onVerticalScroll(14f))
         assertFalse(state.compact)
     }
 
     @Test
     fun resetRestoresExpandedState() {
         val state = TabBarShrinkState(thresholdPx = 24f)
-        state.onVerticalScroll(40f)
+        state.onVerticalScroll(-40f)
         assertTrue(state.compact)
         state.reset()
         assertFalse(state.compact)

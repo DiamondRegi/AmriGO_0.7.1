@@ -445,3 +445,9 @@
 - Changes: added a user-visible `isRefreshing` flag to `HomeUiState`, `AttendanceUiState`, `MarksUiState`, and `SitesUiState`. Automatic startup / first-load paths leave it false; explicit pull-to-refresh, retry, and semester-change refresh paths set it true and clear it when sync settles. Home, Attendance, Marks, and Sites list pull-to-refresh indicators now use this flag, and the Home "Syncing…" header indicator only appears for explicit refresh; silent startup keeps the normal updated label while data updates in place. Skeleton loading remains for genuinely empty first loads with no cache.
 - Verification: 165 unit tests pass, lint 0 errors (21 warnings, 1 hint), signed release built and installed on device `55006ce6` (`versionCode=62`, `versionName=0.6.36`). Cold-start recording showed cached Home appearing and updating in place with no pull-to-refresh spinner and `Updated just now` instead of `Syncing…`; manual pull-to-refresh still showed the expressive indicator.
 - Next: Commit/tag/push and publish GitHub release v0.6.36 with `AmriGO-v0.6.36.apk`.
+
+## 2026-12-25 (v0.6.37 reversed tab-bar scroll direction)
+- Requested: reverse the floating tab-bar animation so scrolling down expands the pill and scrolling up shrinks it.
+- Changes: flipped the threshold branches in `TabBarShrinkState.onVerticalScroll` (`BlinkTabBar.kt`) so negative (up-scroll) delta sets `compact` and positive (down-scroll) delta clears it; updated the KDoc to match. Rewrote `TabBarShrinkStateTest` for expand-on-down / shrink-on-up.
+- Verification: 165 unit tests pass (`testDebugUnitTest`), signed release built and installed on device `55006ce6` (`versionCode=63`, `versionName=0.6.37`).
+- Next: Commit/tag/push and publish GitHub release v0.6.37 with `AmriGO-v0.6.37.apk`.
