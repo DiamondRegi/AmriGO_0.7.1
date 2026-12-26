@@ -44,8 +44,8 @@ android {
         applicationId = "dev.aums.blink"
         minSdk = 26
         targetSdk = 37
-        versionCode = 69
-        versionName = "0.7.1.4"
+        versionCode = 70
+        versionName = "0.7.1.5"
 
         buildConfigField("String", "UPDATE_REPO", updateRepo.asBuildConfigString())
         buildConfigField("String", "UPDATE_TOKEN", updateToken.asBuildConfigString())

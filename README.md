@@ -39,6 +39,10 @@ Attendance, marks, grades and course work, without the WebView.
 
 ## 🆕 Recent Updates
 
+### v0.7.1.5
+- CGPA and SGPA boxes now align the official/expected badge to the right
+- Courses and credits moved out of the SGPA box to a single line under the semester title, with no repeated course count
+
 ### v0.7.1.4
 - Redesigned the CGPA and SGPA boxes on **Grades** so they no longer look cramped when shown side by side
 - Labels, score values and course/credit details now stack cleanly with roomier padding and larger text
@@ -76,7 +80,7 @@ Attendance, marks, grades and course work, without the WebView.
 2. Install it on a phone running Android 8.0 or newer.
 3. Sign in with your AUMS student account.
 
-Current version: `0.7.1.4`. If your installed version has no in-app updater,
+Current version: `0.7.1.5`. If your installed version has no in-app updater,
 install the latest APK manually once. Later releases appear in the app.
 
 ## 🔒 Privacy and Security

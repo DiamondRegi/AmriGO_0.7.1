@@ -490,3 +490,9 @@
 - Changes: switched fork releases to the `0.7.1.n` scheme (old 0.7.4 -> `0.7.1.4`, old 0.7.3 -> `0.7.1.3`, old 0.7.2 -> `0.7.1.2`); `app/build.gradle.kts` now `versionCode = 69`, `versionName = "0.7.1.4"`; README recent-update headings/current version and agent.md updated to match and record the scheme.
 - Verification: 193 unit tests pass; lintDebug 0 errors (23 warnings, 1 hint); assembleDebug succeeds, producing `app-debug.apk` with versionName 0.7.1.4.
 - Next: Install v0.7.1.4 and confirm Grades cards look right; future releases increment n and versionCode.
+
+## 2026-12-26 (v0.7.1.5 Grades polish: badge alignment + credits line under semester)
+- Requested: align the official tag towards the right, remove the courses/credits meta from the SGPA box and show it under the semester title instead, with no repetition.
+- Changes: GradeSummaryUi compact tile pushes the badge to the trailing edge (`Spacer(weight(1f))`) and centers content vertically when paired cards share height; added `semesterCreditsLine(SgpaMeta)` (e.g. `8 courses · 24 credits`). MarksScreen Grades header now shows that line as a subtitle under the semester title via new optional `ViewHeader(subtitle = ...)`; `GradeTiles` no longer passes `meta` to the SGPA cards (official or expected) on Grades; SummaryRow now takes a nullable primary and Grades only shows `N backlog(s)` there, so the course count is no longer repeated. Course credits preview still shows its own meta as before.
+- Verification: 195 unit tests pass (2 new GradeSummaryCopyTest cases for singular/plural semester line); lintDebug 0 errors (23 warnings, 1 hint); assembleDebug succeeds. No device connected here, so visual check on device is still pending.
+- Next: Install v0.7.1.5, confirm official/expected badge sits on the right of each CGPA/SGPA card and `N courses · M credits` appears once under Semester title.

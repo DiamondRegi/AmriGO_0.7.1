@@ -713,6 +713,16 @@ private fun GradesScaffold(
     val sgpa = GradeCalculator.weightedSgpa(entries, creditOverrides)
     val sorted = GradeCalculator.sortForDisplay(entries)
     val backlogs = sorted.filter { entry -> GradeCalculator.isBacklog(entry.grade) }
+    val creditsMeta = sgpa?.let { SgpaMeta(it.gradedCount, it.totalCredits) }
+        ?: SgpaMeta(
+            courses = entries.size,
+            credits = entries.sumOf { entry ->
+                GradeCalculator.creditFor(entry, creditOverrides)
+                    .resolvedCredits
+                    .coerceAtLeast(0)
+            },
+        )
+    val creditsLine = if (isEmpty) null else semesterCreditsLine(creditsMeta)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -728,6 +738,7 @@ private fun GradesScaffold(
             ViewHeader(
                 eyebrow = "GRADE REPORT",
                 title = report.semesterLabel.ifBlank { "Grades" },
+                subtitle = creditsLine,
                 actionLabel = null,
                 actionIcon = Icons.AutoMirrored.Filled.List,
                 onAction = null,
@@ -755,27 +766,17 @@ private fun GradesScaffold(
         } else {
             item(key = "grades-summary") {
                 SummaryRow(
-                    primary = gradesCountsLine(entries.size, backlogs.size),
+                    primary = gradesBacklogLine(backlogs.size),
                     secondary = updated,
                 )
             }
             val officialCgpa = report.officialCgpa?.takeIf { value -> value > 0.0 }
             val officialSgpa = report.officialSgpa
             if (officialCgpa != null || officialSgpa != null || sgpa != null) {
-                val officialSgpaMeta = sgpa?.let { SgpaMeta(it.gradedCount, it.totalCredits) }
-                    ?: SgpaMeta(
-                        courses = entries.size,
-                        credits = entries.sumOf { entry ->
-                            GradeCalculator.creditFor(entry, creditOverrides)
-                                .resolvedCredits
-                                .coerceAtLeast(0)
-                        },
-                    )
                 item(key = "grades-sgpa") {
                     GradeTiles(
                         officialCgpa = officialCgpa,
                         officialSgpa = officialSgpa,
-                        officialSgpaMeta = officialSgpaMeta,
                         estimatedSgpa = sgpa,
                         onOpenCredits = onOpenCredits,
                     )
@@ -803,7 +804,6 @@ private fun GradesScaffold(
 private fun GradeTiles(
     officialCgpa: Double?,
     officialSgpa: Double?,
-    officialSgpaMeta: SgpaMeta,
     estimatedSgpa: WeightedSgpa?,
     onOpenCredits: () -> Unit,
 ) {
@@ -834,7 +834,6 @@ private fun GradeTiles(
                 label = "SGPA",
                 tag = "official",
                 value = formatOfficialValue(officialSgpa),
-                meta = officialSgpaMeta,
                 compact = paired,
             )
 
@@ -845,10 +844,6 @@ private fun GradeTiles(
                 label = "SGPA",
                 tag = "expected",
                 value = estimatedSgpa.formatted,
-                meta = SgpaMeta(
-                    courses = estimatedSgpa.gradedCount,
-                    credits = estimatedSgpa.totalCredits,
-                ),
                 prompt = sgpaWarningLines(estimatedSgpa)
                     .takeIf { it.isNotEmpty() }
                     ?.joinToString("\n"),
@@ -1329,6 +1324,7 @@ private fun ViewHeader(
     actionLabel: String?,
     actionIcon: ImageVector,
     onAction: (() -> Unit)?,
+    subtitle: String? = null,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1348,6 +1344,14 @@ private fun ViewHeader(
                 color = AmriGo.OnSurface,
                 modifier = Modifier.semantics { heading() },
             )
+            if (!subtitle.isNullOrBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    style = AmriGoType.Caption,
+                    color = AmriGo.OnSurfaceVariant,
+                )
+            }
         }
         if (actionLabel != null && onAction != null) {
             HeaderAction(
@@ -1438,7 +1442,7 @@ private fun HeaderAction(
 
 @Composable
 private fun SummaryRow(
-    primary: String,
+    primary: String?,
     secondary: String?,
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -1447,14 +1451,16 @@ private fun SummaryRow(
                 .fillMaxWidth()
                 .padding(bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = primary,
-                style = AmriGoType.BodySmall,
-                color = AmriGo.OnSurface,
-            )
-            if (secondary != null) {
+            if (!primary.isNullOrBlank()) {
+                Text(
+                    text = primary,
+                    style = AmriGoType.BodySmall,
+                    color = AmriGo.OnSurface,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (!secondary.isNullOrBlank()) {
                 Text(
                     text = secondary,
                     style = AmriGoType.Caption,
@@ -2315,11 +2321,10 @@ private fun detailCountsLine(reported: Int, waiting: Int): String = when {
     else -> "$reported reported · $waiting waiting"
 }
 
-private fun gradesCountsLine(courseCount: Int, backlogCount: Int): String {
-    val courses = if (courseCount == 1) "1 course" else "$courseCount courses"
-    if (backlogCount == 0) return courses
-    val backlogs = if (backlogCount == 1) "1 backlog" else "$backlogCount backlogs"
-    return "$courses · $backlogs"
+private fun gradesBacklogLine(backlogCount: Int): String? = when {
+    backlogCount <= 0 -> null
+    backlogCount == 1 -> "1 backlog"
+    else -> "$backlogCount backlogs"
 }
 
 private fun componentMeta(component: MarksComponent): String =

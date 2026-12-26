@@ -37,6 +37,12 @@ internal fun courseCountLabel(count: Int): String = if (count == 1) "Course" els
 
 internal fun creditCountLabel(count: Int): String = if (count == 1) "Credit" else "Credits"
 
+internal fun semesterCreditsLine(meta: SgpaMeta): String {
+    val courses = if (meta.courses == 1) "1 course" else "${meta.courses} courses"
+    val credits = if (meta.credits == 1) "1 credit" else "${meta.credits} credits"
+    return "$courses · $credits"
+}
+
 @Composable
 internal fun GradeTagPill(
     tag: String,
@@ -102,7 +108,7 @@ internal fun GradeSummaryCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 14.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -120,6 +126,7 @@ internal fun GradeSummaryCard(
                         maxLines = 1,
                     )
                     if (tag != null) {
+                        Spacer(Modifier.weight(1f))
                         GradeTagPill(tag = tag, compact = true)
                     }
                 }
