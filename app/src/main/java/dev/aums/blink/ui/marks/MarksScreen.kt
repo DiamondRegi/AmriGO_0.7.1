@@ -822,7 +822,6 @@ private fun GradeTiles(
                 label = "CGPA",
                 tag = "official",
                 value = formatOfficialValue(officialCgpa),
-                caption = "Published by AUMS",
                 compact = paired,
             )
         }

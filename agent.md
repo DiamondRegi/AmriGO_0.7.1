@@ -18,7 +18,7 @@ A fast, native Android app for the Amrita AUMS portal, built for students.
 - Offline startup: with no network, a remembered account stays signed in and the shell renders cached attendance, marks, grades, Sites, and Home data
 - Settings as a full-screen layer over the retained shell (Material 3 shared-axis X open, predictive-back close) with portal student name/roll, semester tag pill, profile photo, auto-login toggle, clear cache, logout, in-app app updates, version, and unofficial notice
 - In-app updates: checks GitHub Releases for the private repo `Sehil2006/AmriGO` on sign-in and on Home pull-to-refresh, shows a Home banner + Settings card when a newer signed build exists, downloads the APK in-app with progress, verifies its SHA-256 against the release asset digest, and opens the system installer via FileProvider (`REQUEST_INSTALL_PACKAGES`)
-- Security hardening: HTTPS-only portal links, `FLAG_SECURE` on the window, no secrets in the repo
+- Security hardening: HTTPS-only portal links, no secrets in the repo (screenshots are enabled since v0.7.1.6)
 - Signed release APK for classmate distribution
 
 **Not in scope:**
@@ -74,7 +74,7 @@ Rules:
 - Store credentials encrypted using Android Keystore. Disable backup for credential storage.
 - Use HTTPS only; do not enable cleartext traffic. Sites parser and `SitesApi.download` reject non-HTTPS URLs.
 - Verify downloaded update APKs against the GitHub release asset's SHA-256 `digest` before install (`UpdateRepository.matchesDigest`); a missing digest on older releases is allowed through.
-- Keep `FLAG_SECURE` on the window so screenshots and screen recordings cannot capture grades or login.
+- Screenshots/screen recording are enabled (no `FLAG_SECURE`) as requested in v0.7.1.6; do not re-add `FLAG_SECURE` unless asked.
 - If the portal login fails, show a clear error. Do not silently retry with stored credentials forever.
 - Respect the portal's single-device session behavior: reuse a valid saved session; only re-login when expired.
 
@@ -220,7 +220,7 @@ Release signing (local only, never commit):
 - Both match `.gitignore` (`keystore.properties`, `*.jks`). Back up the keystore and passwords safely; every future update for installed classmates must be signed with the same key.
 - Without `keystore.properties`, `app/build.gradle.kts` still configures `release` (R8 + resource shrinking) but leaves it unsigned. With the local file, `assembleRelease` produces the signed `app/build/outputs/apk/release/app-release.apk` (currently ~1.7 MB). Verify with `"$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk`.
 - Release builds enable R8 minification and resource shrinking; debug builds use the default debug key. Debug and release installs cannot replace each other, so uninstall one before installing the other.
-- Current version: `versionCode = 70`, `versionName = "0.7.1.5"`; signed release APK is ~2.4 MB. Unit tests: 195 (`testDebugUnitTest`). Lint passes with 0 errors (23 warnings, 1 hint).
+- Current version: `versionCode = 71`, `versionName = "0.7.1.6"`; signed release APK is ~2.4 MB. Unit tests: 195 (`testDebugUnitTest`). Lint passes with 0 errors (23 warnings, 1 hint).
 - Fork release naming: every release uses `0.7.1.n` (`versionName = "0.7.1.n"`, increment `n` and `versionCode` each release; e.g. 0.7.1.4 = old 0.7.4).
 - In-app update config lives in gitignored `local.properties`: `updateRepo=Sehil2006/AmriGO` and `updateToken=<read token>`; `app/build.gradle.kts` bakes them into `BuildConfig.UPDATE_REPO` / `BuildConfig.UPDATE_TOKEN` (never committed). A release must be published on GitHub with an `.apk` asset for the updater to see it; the token embedded in the APK is extractable, so use a fine-grained read-only token scoped to the repo whenever possible. Versions before v0.6.13 have no updater, so v0.6.13 must be installed manually once; later releases appear in-app.
 - GitHub distribution: repo https://github.com/Sehil2006/AmriGO (private), releases under `/releases` with `app-release.apk` asset; push `main` and create a new tag/release per version.
