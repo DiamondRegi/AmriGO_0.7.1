@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -99,14 +100,22 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import dev.aums.blink.data.sites.AssignmentDetail
 import dev.aums.blink.data.sites.AssignmentSummary
 import dev.aums.blink.data.sites.CourseSite
+import dev.aums.blink.data.sites.InstructionLinkDetector
+import dev.aums.blink.data.sites.InstructionSegment
 import dev.aums.blink.data.sites.PendingSiteFile
 import dev.aums.blink.data.sites.ResourceEntry
 import dev.aums.blink.data.sites.SiteAttachment
@@ -1825,11 +1834,7 @@ private fun LazyListScope.assignmentDetailItems(
     if (detail.instructions.isNotBlank()) {
         item(key = "instructions") {
             SectionCard(title = "INSTRUCTIONS") {
-                Text(
-                    text = detail.instructions,
-                    style = AmriGoType.Body,
-                    color = AmriGo.OnSurface,
-                )
+                InstructionBody(text = detail.instructions)
             }
         }
     }
@@ -2026,6 +2031,52 @@ private fun AssignmentSummaryCard(detail: AssignmentDetail) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun InstructionBody(text: String) {
+    val context = LocalContext.current
+    val linkStyle = SpanStyle(
+        color = AmriGo.Primary,
+        textDecoration = TextDecoration.Underline,
+    )
+    val annotated = remember(text, context, linkStyle) {
+        val linkStyles = TextLinkStyles(
+            style = linkStyle,
+            pressedStyle = linkStyle.copy(color = AmriGo.Primary.copy(alpha = 0.7f)),
+        )
+        buildAnnotatedString {
+            InstructionLinkDetector.split(text).forEach { segment ->
+                when (segment) {
+                    is InstructionSegment.PlainText -> append(segment.text)
+                    is InstructionSegment.WebLink -> withLink(
+                        LinkAnnotation.Clickable(
+                            tag = segment.url,
+                            styles = linkStyles,
+                        ) {
+                            openExternalLink(context, segment.url)
+                        },
+                    ) {
+                        append(segment.text)
+                    }
+                }
+            }
+        }
+    }
+    Text(
+        text = annotated,
+        style = AmriGoType.Body,
+        color = AmriGo.OnSurface,
+    )
+}
+
+private fun openExternalLink(context: Context, url: String) {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
+    }
+    if (runCatching { context.startActivity(intent) }.isFailure) {
+        Toast.makeText(context, "No app available to open this link", Toast.LENGTH_SHORT).show()
     }
 }
 
