@@ -7,15 +7,44 @@ import dev.aums.blink.data.sites.InstructionLink
 import dev.aums.blink.data.sites.ResourceDirectory
 import dev.aums.blink.data.sites.ResourceEntry
 import dev.aums.blink.data.sites.SiteAttachment
+import dev.aums.blink.data.sites.SiteListInfo
 import dev.aums.blink.data.sites.SiteTerm
 import dev.aums.blink.data.sites.SiteTermOrder
 import dev.aums.blink.data.sites.SiteToolLinks
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Maps Sites domain models to Room cache tables. Every query is scoped by the
  * normalized account key so caches never mix students.
  */
 class SitesCache(private val dao: SitesDao) {
+
+    /**
+     * Site ids that currently have an incomplete assignment in the cached
+     * assignment lists (Draft / Not Started / anything not Submitted).
+     */
+    fun observeIncompleteAssignmentSiteIds(accountKey: String): Flow<Set<String>> =
+        dao.observeAssignmentStatuses(accountKey).map { rows ->
+            SiteListInfo.incompleteSiteIds(rows.map { row -> row.siteId to row.status })
+        }.distinctUntilChanged()
+
+    /**
+     * Course-code -> course-name lookup across Attendance (preferred) and
+     * Grades caches, so the Sites list can show course names under the codes.
+     */
+    fun observeCourseNames(accountKey: String): Flow<Map<String, String>> =
+        combine(
+            dao.observeAttendanceCourseNames(accountKey),
+            dao.observeGradeCourseNames(accountKey),
+        ) { attendance, grades ->
+            SiteListInfo.mergeCourseNames(
+                attendance = attendance.map { row -> row.code to row.name },
+                grades = grades.map { row -> row.code to row.name },
+            )
+        }.distinctUntilChanged()
 
     suspend fun getTerms(accountKey: String): List<SiteTerm> {
         val sites = dao.getSites(accountKey)

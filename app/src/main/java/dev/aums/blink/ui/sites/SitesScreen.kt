@@ -120,6 +120,7 @@ import dev.aums.blink.data.sites.InstructionSegment
 import dev.aums.blink.data.sites.PendingSiteFile
 import dev.aums.blink.data.sites.ResourceEntry
 import dev.aums.blink.data.sites.SiteAttachment
+import dev.aums.blink.data.sites.SiteListInfo
 import dev.aums.blink.data.sites.SiteSection
 import dev.aums.blink.data.sites.SiteTerm
 import dev.aums.blink.data.sites.SiteTermSelection
@@ -776,7 +777,16 @@ private fun SitesListPane(
                             items = selectedTerm.sites,
                             key = { site -> "site:${site.id}" },
                         ) { site ->
-                            SiteCard(site = site, onClick = { actions.openSite(site.id) })
+                            SiteCard(
+                                site = site,
+                                courseName = SiteListInfo.courseNameFor(
+                                    site.courseCode,
+                                    state.courseNames,
+                                ),
+                                hasIncompleteAssignments =
+                                    site.id in state.incompleteAssignmentSiteIds,
+                                onClick = { actions.openSite(site.id) },
+                            )
                         }
                     }
                 }
@@ -913,7 +923,12 @@ private fun TermHeader(title: String, count: Int) {
 }
 
 @Composable
-private fun SiteCard(site: CourseSite, onClick: () -> Unit) {
+private fun SiteCard(
+    site: CourseSite,
+    courseName: String?,
+    hasIncompleteAssignments: Boolean,
+    onClick: () -> Unit,
+) {
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -928,14 +943,35 @@ private fun SiteCard(site: CourseSite, onClick: () -> Unit) {
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = site.displayTitle,
-                style = AmriGoType.Wordmark,
-                color = AmriGo.OnSurface,
-                modifier = Modifier.weight(1f),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = site.displayTitle,
+                    style = AmriGoType.Wordmark,
+                    color = AmriGo.OnSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!courseName.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = courseName,
+                        style = AmriGoType.Caption,
+                        color = AmriGo.OnSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            if (hasIncompleteAssignments) {
+                Spacer(Modifier.width(10.dp))
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(AmriGo.Pending)
+                        .semantics { contentDescription = "Incomplete assignment" },
+                )
+            }
             Spacer(Modifier.width(10.dp))
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
@@ -999,6 +1035,10 @@ private fun SiteDetailPane(
             item(key = "site-header") {
                 SiteHeader(
                     site = site,
+                    courseName = SiteListInfo.courseNameFor(
+                        site.courseCode,
+                        state.courseNames,
+                    ),
                     onBack = onBack,
                 )
             }
@@ -1086,6 +1126,7 @@ private fun SiteDetailPane(
 @Composable
 private fun SiteHeader(
     site: CourseSite,
+    courseName: String?,
     onBack: () -> Unit,
 ) {
     val headingGap = with(LocalDensity.current) { AmriGoType.Eyebrow.lineHeight.toDp() * 2 }
@@ -1106,6 +1147,14 @@ private fun SiteHeader(
             color = AmriGo.OnSurface,
             modifier = Modifier.semantics { heading() },
         )
+        if (!courseName.isNullOrBlank()) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = courseName,
+                style = AmriGoType.BodySmall,
+                color = AmriGo.OnSurfaceVariant,
+            )
+        }
         Spacer(Modifier.height(4.dp))
         Text(
             text = site.termTitle,

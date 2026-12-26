@@ -5,11 +5,31 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 abstract class SitesDao {
 
     // --- Sites list ---------------------------------------------------------
+
+    /**
+     * Every cached assignment status for the account. Observed by the Sites
+     * list to keep the yellow "incomplete assignment" dot current as Home or
+     * a course page refreshes the assignment cache.
+     */
+    @Query("SELECT site_id, status FROM site_assignments WHERE account_key = :accountKey")
+    abstract fun observeAssignmentStatuses(accountKey: String): Flow<List<CachedAssignmentStatusRow>>
+
+    /** Course names from the Attendance cache, used under site course codes. */
+    @Query("SELECT code, name FROM attendance_courses WHERE account_key = :accountKey")
+    abstract fun observeAttendanceCourseNames(accountKey: String): Flow<List<CachedCourseNameRow>>
+
+    /** Course names from the Grades cache, used when Attendance has no match. */
+    @Query(
+        "SELECT course_code AS code, course_name AS name FROM grades_entries " +
+            "WHERE account_key = :accountKey",
+    )
+    abstract fun observeGradeCourseNames(accountKey: String): Flow<List<CachedCourseNameRow>>
 
     @Query(
         "SELECT * FROM sites WHERE account_key = :accountKey " +

@@ -128,3 +128,15 @@ data class CachedAssignmentInstructionLinkEntity(
     @ColumnInfo(name = "text") val text: String,
     @ColumnInfo(name = "url") val url: String,
 )
+
+/** Projection of `site_assignments` used for the Sites-list incomplete dot. */
+data class CachedAssignmentStatusRow(
+    @ColumnInfo(name = "site_id") val siteId: String,
+    @ColumnInfo(name = "status") val status: String,
+)
+
+/** Projection of course code/name rows from Attendance and Grades caches. */
+data class CachedCourseNameRow(
+    @ColumnInfo(name = "code") val code: String,
+    @ColumnInfo(name = "name") val name: String,
+)

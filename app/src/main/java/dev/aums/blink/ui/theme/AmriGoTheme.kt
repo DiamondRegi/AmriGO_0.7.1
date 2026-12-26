@@ -44,6 +44,9 @@ object AmriGo {
     val Warning = Color(0xFFE8C476)
     val Danger = Color(0xFFF28B82)
 
+    /** Saturated yellow dot on course cards that have an incomplete assignment. */
+    val Pending = Color(0xFFFFD400)
+
     /** Muted card ground used for the floating name-pill bar and sheets. */
     val SurfaceRaised = Color(0xFF162126)
 }

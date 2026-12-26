@@ -34,6 +34,10 @@ data class SiteFileOpenRequest(
 data class SitesUiState(
     val terms: List<SiteTerm> = emptyList(),
     val selectedTermTitle: String? = null,
+    /** Site ids with an incomplete (draft / not submitted) assignment. */
+    val incompleteAssignmentSiteIds: Set<String> = emptySet(),
+    /** Course-code -> course-name lookup shown under each site code. */
+    val courseNames: Map<String, String> = emptyMap(),
     val isLoadingSites: Boolean = true,
     /** True only for user-initiated list refreshes; silent first-load sync stays false. */
     val isRefreshing: Boolean = false,
@@ -120,6 +124,34 @@ class SitesViewModel(
     private var nextPendingId = 0L
     private var nextOpenId = 0L
     private var started = false
+
+    init {
+        // Room-backed lookups for the Sites list extras: the yellow incomplete
+        // assignment dot and the course name shown under each course code.
+        // They stay live as Home, a course page, or Attendance/Grades refresh.
+        viewModelScope.launch {
+            try {
+                repository.observeIncompleteAssignmentSiteIds().collect { siteIds ->
+                    _state.update { it.copy(incompleteAssignmentSiteIds = siteIds) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Indicator stays on its last known value if the cache read fails.
+            }
+        }
+        viewModelScope.launch {
+            try {
+                repository.observeCourseNames().collect { names ->
+                    _state.update { it.copy(courseNames = names) }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Course names are optional; the list still renders the codes.
+            }
+        }
+    }
 
     // --- Sites list ---------------------------------------------------------
 
@@ -228,6 +260,8 @@ class SitesViewModel(
             SitesUiState(
                 terms = current.terms,
                 selectedTermTitle = current.selectedTermTitle,
+                incompleteAssignmentSiteIds = current.incompleteAssignmentSiteIds,
+                courseNames = current.courseNames,
                 isLoadingSites = false,
                 sitesError = current.sitesError,
                 sitesErrorMessage = current.sitesErrorMessage,
@@ -667,6 +701,8 @@ class SitesViewModel(
                 SitesUiState(
                     terms = state.terms,
                     selectedTermTitle = state.selectedTermTitle,
+                    incompleteAssignmentSiteIds = state.incompleteAssignmentSiteIds,
+                    courseNames = state.courseNames,
                     isLoadingSites = state.isLoadingSites,
                     isRefreshing = state.isRefreshing,
                     sitesError = state.sitesError,
@@ -1031,6 +1067,8 @@ class SitesViewModel(
             SitesUiState(
                 terms = current.terms,
                 selectedTermTitle = current.selectedTermTitle,
+                incompleteAssignmentSiteIds = current.incompleteAssignmentSiteIds,
+                courseNames = current.courseNames,
                 isLoadingSites = false,
                 sitesError = current.sitesError,
                 sitesErrorMessage = current.sitesErrorMessage,
