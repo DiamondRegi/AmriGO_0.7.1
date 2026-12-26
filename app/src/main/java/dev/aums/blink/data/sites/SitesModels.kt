@@ -59,6 +59,15 @@ data class SiteAttachment(
     val removeId: String? = null,
 )
 
+/**
+ * A real link found inside the assignment instructions HTML: the visible
+ * anchor label (`Questions here`) and its resolved destination URL.
+ */
+data class InstructionLink(
+    val text: String,
+    val url: String,
+)
+
 data class SubmissionForm(
     val actionUrl: String,
     val fields: Map<String, String>,
@@ -81,6 +90,7 @@ data class AssignmentDetail(
     val acceptResubmissionUntil: String?,
     val gradeScale: String?,
     val instructions: String,
+    val instructionLinks: List<InstructionLink> = emptyList(),
     val additionalResources: List<SiteAttachment>,
     val submissionAttachments: List<SiteAttachment>,
     val submissionText: String,

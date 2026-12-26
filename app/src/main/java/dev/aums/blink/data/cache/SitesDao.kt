@@ -169,6 +169,16 @@ abstract class SitesDao {
         detailUrl: String,
     ): List<CachedAssignmentAttachmentEntity>
 
+    @Query(
+        "SELECT * FROM site_assignment_instruction_links " +
+            "WHERE account_key = :accountKey AND detail_url = :detailUrl " +
+            "ORDER BY position ASC",
+    )
+    abstract suspend fun getAssignmentInstructionLinks(
+        accountKey: String,
+        detailUrl: String,
+    ): List<CachedAssignmentInstructionLinkEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertAssignmentDetail(detail: CachedAssignmentDetailEntity)
 
@@ -183,18 +193,35 @@ abstract class SitesDao {
         attachments: List<CachedAssignmentAttachmentEntity>,
     )
 
+    @Query(
+        "DELETE FROM site_assignment_instruction_links " +
+            "WHERE account_key = :accountKey AND detail_url = :detailUrl",
+    )
+    abstract suspend fun deleteAssignmentInstructionLinks(accountKey: String, detailUrl: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    abstract suspend fun insertAssignmentInstructionLinks(
+        links: List<CachedAssignmentInstructionLinkEntity>,
+    )
+
     @Transaction
     open suspend fun replaceAssignmentDetail(
         detail: CachedAssignmentDetailEntity,
         attachments: List<CachedAssignmentAttachmentEntity>,
+        instructionLinks: List<CachedAssignmentInstructionLinkEntity>,
     ) {
         deleteAssignmentAttachments(detail.accountKey, detail.detailUrl)
+        deleteAssignmentInstructionLinks(detail.accountKey, detail.detailUrl)
         insertAssignmentDetail(detail)
         if (attachments.isNotEmpty()) insertAssignmentAttachments(attachments)
+        if (instructionLinks.isNotEmpty()) insertAssignmentInstructionLinks(instructionLinks)
     }
 
     @Query("DELETE FROM site_assignment_attachments")
     abstract suspend fun clearAssignmentAttachments()
+
+    @Query("DELETE FROM site_assignment_instruction_links")
+    abstract suspend fun clearAssignmentInstructionLinks()
 
     @Query("DELETE FROM site_assignment_details")
     abstract suspend fun clearAssignmentDetails()
@@ -204,6 +231,7 @@ abstract class SitesDao {
     @Transaction
     open suspend fun clearAll() {
         clearAssignmentAttachments()
+        clearAssignmentInstructionLinks()
         clearAssignmentDetails()
         clearAssignmentSummaries()
         clearAssignmentsMeta()

@@ -3,6 +3,7 @@ package dev.aums.blink.data.cache
 import dev.aums.blink.data.sites.AssignmentDetail
 import dev.aums.blink.data.sites.AssignmentSummary
 import dev.aums.blink.data.sites.CourseSite
+import dev.aums.blink.data.sites.InstructionLink
 import dev.aums.blink.data.sites.ResourceDirectory
 import dev.aums.blink.data.sites.ResourceEntry
 import dev.aums.blink.data.sites.SiteAttachment
@@ -168,6 +169,7 @@ class SitesCache(private val dao: SitesDao) {
     suspend fun getAssignmentDetail(accountKey: String, detailUrl: String): AssignmentDetail? {
         val entity = dao.getAssignmentDetail(accountKey, detailUrl) ?: return null
         val attachments = dao.getAssignmentAttachments(accountKey, detailUrl)
+        val instructionLinks = dao.getAssignmentInstructionLinks(accountKey, detailUrl)
         return AssignmentDetail(
             sourceUrl = entity.detailUrl,
             title = entity.title,
@@ -179,6 +181,9 @@ class SitesCache(private val dao: SitesDao) {
             acceptResubmissionUntil = entity.acceptResubmissionUntil,
             gradeScale = entity.gradeScale,
             instructions = entity.instructions,
+            instructionLinks = instructionLinks.map { link ->
+                InstructionLink(text = link.text, url = link.url)
+            },
             additionalResources = attachments
                 .filter { it.kind == ATTACHMENT_ADDITIONAL }
                 .map { it.toModel() },
@@ -215,6 +220,15 @@ class SitesCache(private val dao: SitesDao) {
                 meta = attachment.meta,
             )
         }
+        val instructionLinks = detail.instructionLinks.mapIndexed { index, link ->
+            CachedAssignmentInstructionLinkEntity(
+                accountKey = accountKey,
+                detailUrl = detail.sourceUrl,
+                position = index,
+                text = link.text,
+                url = link.url,
+            )
+        }
         dao.replaceAssignmentDetail(
             detail = CachedAssignmentDetailEntity(
                 accountKey = accountKey,
@@ -234,6 +248,7 @@ class SitesCache(private val dao: SitesDao) {
                 fetchedAt = System.currentTimeMillis(),
             ),
             attachments = additional + submission,
+            instructionLinks = instructionLinks,
         )
     }
 

@@ -116,3 +116,15 @@ data class CachedAssignmentAttachmentEntity(
     @ColumnInfo(name = "url") val url: String,
     @ColumnInfo(name = "meta") val meta: String?,
 )
+
+@Entity(
+    tableName = "site_assignment_instruction_links",
+    primaryKeys = ["account_key", "detail_url", "position"],
+)
+data class CachedAssignmentInstructionLinkEntity(
+    @ColumnInfo(name = "account_key") val accountKey: String,
+    @ColumnInfo(name = "detail_url") val detailUrl: String,
+    @ColumnInfo(name = "position") val position: Int,
+    @ColumnInfo(name = "text") val text: String,
+    @ColumnInfo(name = "url") val url: String,
+)

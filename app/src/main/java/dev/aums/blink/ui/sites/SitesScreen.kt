@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
+import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -99,14 +100,23 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import dev.aums.blink.data.sites.AssignmentDetail
 import dev.aums.blink.data.sites.AssignmentSummary
 import dev.aums.blink.data.sites.CourseSite
+import dev.aums.blink.data.sites.InstructionContent
+import dev.aums.blink.data.sites.InstructionLink
+import dev.aums.blink.data.sites.InstructionSegment
 import dev.aums.blink.data.sites.PendingSiteFile
 import dev.aums.blink.data.sites.ResourceEntry
 import dev.aums.blink.data.sites.SiteAttachment
@@ -1825,10 +1835,11 @@ private fun LazyListScope.assignmentDetailItems(
     if (detail.instructions.isNotBlank()) {
         item(key = "instructions") {
             SectionCard(title = "INSTRUCTIONS") {
-                Text(
+                InstructionBody(
                     text = detail.instructions,
-                    style = AmriGoType.Body,
-                    color = AmriGo.OnSurface,
+                    links = detail.instructionLinks,
+                    enabled = !state.isSubmitting,
+                    onOpenPortalFile = actions.openFile,
                 )
             }
         }
@@ -2026,6 +2037,72 @@ private fun AssignmentSummaryCard(detail: AssignmentDetail) {
                 }
             }
         }
+    }
+}
+
+/**
+ * Renders the assignment instructions with working links. Real anchors parsed
+ * from the portal HTML ("Questions here") and bare URLs typed in the text both
+ * become underlined primary-coloured links. Portal content files are downloaded
+ * with the AUMS session and opened in the document viewer; every other http(s)
+ * link opens in the device browser.
+ */
+@Composable
+private fun InstructionBody(
+    text: String,
+    links: List<InstructionLink>,
+    enabled: Boolean,
+    onOpenPortalFile: (String, String) -> Unit,
+) {
+    val context = LocalContext.current
+    val linkStyle = SpanStyle(
+        color = AmriGo.Primary,
+        textDecoration = TextDecoration.Underline,
+    )
+    val annotated = remember(text, links, enabled, onOpenPortalFile, linkStyle) {
+        val linkStyles = TextLinkStyles(
+            style = linkStyle,
+            pressedStyle = linkStyle.copy(color = AmriGo.Primary.copy(alpha = 0.7f)),
+        )
+        buildAnnotatedString {
+            InstructionContent.segments(text, links).forEach { segment ->
+                when (segment) {
+                    is InstructionSegment.PlainText -> append(segment.text)
+                    is InstructionSegment.WebLink -> withLink(
+                        LinkAnnotation.Clickable(
+                            tag = segment.url,
+                            styles = linkStyles,
+                        ) {
+                            if (!enabled) return@Clickable
+                            if (InstructionContent.isPortalContentUrl(segment.url)) {
+                                onOpenPortalFile(segment.url, segment.text)
+                            } else {
+                                openExternalLink(context, segment.url)
+                            }
+                        },
+                    ) {
+                        append(segment.text)
+                    }
+                }
+            }
+        }
+    }
+    Text(
+        text = annotated,
+        style = AmriGoType.Body,
+        color = AmriGo.OnSurface,
+    )
+}
+
+private fun openExternalLink(context: Context, url: String) {
+    val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return
+    val scheme = parsed.scheme.orEmpty().lowercase()
+    if (scheme != "https" && scheme != "http") return
+    val intent = Intent(Intent.ACTION_VIEW, parsed).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
+    }
+    if (runCatching { context.startActivity(intent) }.isFailure) {
+        Toast.makeText(context, "No app available to open this link", Toast.LENGTH_SHORT).show()
     }
 }
 
