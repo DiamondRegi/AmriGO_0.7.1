@@ -37,6 +37,18 @@ Attendance, marks, grades and course work, without the WebView.
 - ⚡ **Instant loading** from the local cache, refreshed in the background
 - 📴 **Offline startup**: stay signed in and see your cached data without a network
 
+## 🆕 Recent Updates
+
+### v0.7.3
+- Yellow dot on a course card in **Sites** when the course has an incomplete (drafted or not submitted) assignment
+- Course name shown in smaller text under the course code, taken from the AUMS Attendance page and falling back to the Grades page
+- Course name also shown under the course heading on the course page
+
+### v0.7.2
+- Links inside assignment instructions, such as "Questions here", are now clickable
+- AUMS content files open in the in-app viewer; other links open in the browser
+- Instruction links are cached so they keep working offline
+
 ## 📱 Screens
 
 | Screen | What you see |
@@ -60,7 +72,7 @@ Attendance, marks, grades and course work, without the WebView.
 2. Install it on a phone running Android 8.0 or newer.
 3. Sign in with your AUMS student account.
 
-Current version: `0.7.0`. If your installed version has no in-app updater,
+Current version: `0.7.3`. If your installed version has no in-app updater,
 install the latest APK manually once. Later releases appear in the app.
 
 ## 🔒 Privacy and Security
@@ -86,7 +98,7 @@ Cached data appears first, then refreshes. All portal URLs and HTML parsing stay
 in `data/`, so portal changes are easy to fix.
 
 **Built with:** Kotlin, Jetpack Compose (Material 3), OkHttp, Coroutines + Flow,
-Room (v8), Jsoup.
+Room (v10), Jsoup.
 
 **Not in scope:** notifications, iOS, timetable, fee details.
 
