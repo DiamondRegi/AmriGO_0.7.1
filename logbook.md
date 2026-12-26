@@ -478,9 +478,15 @@
 - Verification: 193 unit tests pass (6 new SiteListInfoTest cases covering incomplete statuses, site grouping, name precedence/normalization); lintDebug 0 errors (23 warnings, 1 hint); ssembleDebug succeeds. No device connected here, so visual check on device is still pending.
 - Next: Install v0.7.3, confirm 26AIE113 / 26AIE115 show the yellow dot while their assignments are unsubmitted and that names appear under the codes; commit/push and publish release.
 
-## 2026-12-26 (v0.7.4 roomier CGPA/SGPA boxes on Grades)
+## 2026-12-26 (v0.7.1.4 roomier CGPA/SGPA boxes on Grades)
 - Requested: the CGPA and SGPA boxes on the Grades screen looked very condensed; adjust them so they look better.
 - Root cause: when CGPA and SGPA were shown together, `GradeSummaryCard` switched to `compact = true` with only 8 dp horizontal padding and squeezed the label, state pill, value and two-item metadata row into one half-width row.
 - Changes: reworked the compact variant of `GradeSummaryCard` in GradeSummaryUi.kt into a vertical metric tile — small eyebrow label + state pill on top, large 30 sp value on its own row (with chevron for the editable estimate), then caption or stacked course/credit meta rows; padding increased to 14 dp and compact pill/meta typography bumped so nothing is truncated in a half-width card. Full-width cards (single SGPA/CGPA, Course credits preview) keep the original horizontal layout. Paired tiles still share equal height via `IntrinsicSize.Min`.
 - Verification: 193 unit tests pass; lintDebug 0 errors (23 warnings, 1 hint); assembleDebug succeeds. No device connected here, so visual check on device is still pending.
 - Next: Install v0.7.4, open Grades with both CGPA/SGPA published and confirm the two cards look balanced and readable; commit/push and publish release.
+
+## 2026-12-26 (v0.7.1.4 release naming + GitHub release)
+- Requested: use `0.7.1.n` for every release and upload this build to GitHub.
+- Changes: switched fork releases to the `0.7.1.n` scheme (old 0.7.4 -> `0.7.1.4`, old 0.7.3 -> `0.7.1.3`, old 0.7.2 -> `0.7.1.2`); `app/build.gradle.kts` now `versionCode = 69`, `versionName = "0.7.1.4"`; README recent-update headings/current version and agent.md updated to match and record the scheme.
+- Verification: 193 unit tests pass; lintDebug 0 errors (23 warnings, 1 hint); assembleDebug succeeds, producing `app-debug.apk` with versionName 0.7.1.4.
+- Next: Install v0.7.1.4 and confirm Grades cards look right; future releases increment n and versionCode.

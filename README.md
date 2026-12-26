@@ -39,16 +39,16 @@ Attendance, marks, grades and course work, without the WebView.
 
 ## 🆕 Recent Updates
 
-### v0.7.4
+### v0.7.1.4
 - Redesigned the CGPA and SGPA boxes on **Grades** so they no longer look cramped when shown side by side
 - Labels, score values and course/credit details now stack cleanly with roomier padding and larger text
 
-### v0.7.3
+### v0.7.1.3
 - Yellow dot on a course card in **Sites** when the course has an incomplete (drafted or not submitted) assignment
 - Course name shown in smaller text under the course code, taken from the AUMS Attendance page and falling back to the Grades page
 - Course name also shown under the course heading on the course page
 
-### v0.7.2
+### v0.7.1.2
 - Links inside assignment instructions, such as "Questions here", are now clickable
 - AUMS content files open in the in-app viewer; other links open in the browser
 - Instruction links are cached so they keep working offline
@@ -76,7 +76,7 @@ Attendance, marks, grades and course work, without the WebView.
 2. Install it on a phone running Android 8.0 or newer.
 3. Sign in with your AUMS student account.
 
-Current version: `0.7.4`. If your installed version has no in-app updater,
+Current version: `0.7.1.4`. If your installed version has no in-app updater,
 install the latest APK manually once. Later releases appear in the app.
 
 ## 🔒 Privacy and Security
