@@ -39,6 +39,11 @@ Attendance, marks, grades and course work, without the WebView.
 
 ## 🆕 Recent Updates
 
+### v0.7.1.7
+- Releases are now signed with a release key (no longer debug builds), fixing the "potentially dangerous / not verified" install warning
+- Optimized release APK: ~2.3 MB instead of ~16 MB debug builds, saving storage
+- Note: uninstall any older debug build once before installing this signed release
+
 ### v0.7.1.6
 - Removed the "Published by AUMS" line from the CGPA box
 - CGPA and SGPA boxes now share an even, balanced size
@@ -85,7 +90,7 @@ Attendance, marks, grades and course work, without the WebView.
 2. Install it on a phone running Android 8.0 or newer.
 3. Sign in with your AUMS student account.
 
-Current version: `0.7.1.6`. If your installed version has no in-app updater,
+Current version: `0.7.1.7`. If your installed version has no in-app updater,
 install the latest APK manually once. Later releases appear in the app.
 
 ## 🔒 Privacy and Security
